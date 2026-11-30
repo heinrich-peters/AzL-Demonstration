@@ -90,6 +90,20 @@ No plaintext password file or CLI argument is used. Deployment mode is
 Review the actual ARM what-if before every rerun. A successful ARM deployment
 is not proof of guest application readiness or domain membership.
 
+The wrapper prints the four actual output strings (resource IDs and guest name)
+without table truncation, and still returns the original ARM output dictionary
+for callers. A `Key / Value` table showing `...` can be PowerShell's abbreviated
+display of nested `{type, value}` objects, not empty deployment values.
+To inspect an already completed deployment without redeploying:
+
+```powershell
+$d = Get-AzResourceGroupDeployment -ResourceGroupName $c.DemoResourceGroup -Name 'azldemo-bicep-vm'
+$d.Outputs | ConvertTo-Json -Depth 10
+```
+
+Missing or empty expected outputs now cause an explicit error after deployment;
+inspect that existing deployment rather than treating this as a failed VM creation.
+
 Return to [managed VM lifecycle](../03-local-vm-lifecycle/README.md) to inspect
 the ARM ID and show API-driven Start/Stop. Do not discover or save a Hyper-V ID.
 
@@ -118,7 +132,10 @@ Prerequisites:
 
 - Existing AD OU and a dedicated account delegated to join computers there.
   Use `DOMAIN\joiner` or a UPN; do not grant Domain Admin for this demo.
-- Client RSAT ActiveDirectory module for OU lookup and final AD computer lookup.
+- Client RSAT ActiveDirectory module and direct AD connectivity for optional OU
+  lookup and final AD computer lookup. Use `-SkipDirectoryChecks` when the
+  client is outside the demo network; these prerequisites then apply only if you
+  later perform directory verification from a suitable client.
 - Guest DNS/routing/time synchronization and required AD ports.
 - A **preconfigured WinRM HTTPS endpoint in the guest** using a trusted CA and
   matching hostname, reachable from the client. Set
@@ -128,6 +145,38 @@ Prerequisites:
 - The configured local administrator must be permitted to use guest remoting.
   Domain joiner credentials are passed explicitly to `Add-Computer`; no Kerberos
   double-hop delegation, CredSSP, TrustedHosts wildcard or TLS bypass is used.
+
+### Install client RSAT Active Directory tools
+
+Install on the **computer running Join-BicepVMDomain.ps1**, not on the new guest.
+Choose the command for that client's operating system and run it from an
+**elevated PowerShell** session:
+
+```powershell
+# Windows Server client/jumpbox:
+Install-WindowsFeature -Name RSAT-AD-PowerShell
+
+# OR supported Windows 10/11 client with RSAT capability available:
+Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0
+```
+
+Then in the PowerShell 7 session used for the workshop:
+
+```powershell
+Import-Module ActiveDirectory -ErrorAction Stop
+Get-Command Get-ADOrganizationalUnit, Get-ADComputer -ErrorAction Stop
+```
+
+Do not use `Install-Module ActiveDirectory` from PSGallery as a substitute for
+Windows RSAT. On air-gapped clients, use your approved staged Windows feature/
+capability source rather than relying on Windows Update downloads. If installation
+requests a restart, complete it before rerunning the join script.
+
+The script now reports a missing AD cmdlet before prompting for credentials or
+contacting the guest unless `-SkipDirectoryChecks` is selected. RSAT availability does not verify AD connectivity, the
+OU/joiner permissions or guest WinRM readiness. Replace any example
+`lab.example` guest URI with the actual resolvable guest endpoint matching its
+trusted TLS certificate; the pre-join guest DNS name need not use the AD suffix.
 
 ```powershell
 $joiner = Get-Credential -UserName $c.DomainJoin.Username -Message 'Delegated local AD joiner'
@@ -139,10 +188,28 @@ $joiner = Get-Credential -UserName $c.DomainJoin.Username -Message 'Delegated lo
     -LocalAdminCredential $localAdmin -DomainCredential $joiner
 ```
 
+For a shell with **no direct AD access**, add the switch to both operations:
+
+```powershell
+.\03a-bicep-automation\Join-BicepVMDomain.ps1 -Action Join -SkipDirectoryChecks `
+    -LocalAdminCredential $localAdmin -DomainCredential $joiner
+# After the guest reboot:
+.\03a-bicep-automation\Join-BicepVMDomain.ps1 -Action Verify -SkipDirectoryChecks `
+    -LocalAdminCredential $localAdmin -DomainCredential $joiner
+```
+
+This performs no client AD lookups and requires no client RSAT. The shell must
+still reach the guest's trusted WinRM HTTPS endpoint, and the **guest** must
+reach AD/DNS. `Add-Computer` still receives the configured OU and delegated joiner;
+join errors, including an invalid OU, are not suppressed. Verification checks
+the guest's domain membership and secure channel, but **not exact OU placement**.
+Verify the computer's OU later from an AD-capable client or with an administrator.
+
 This script contacts **only the guest and AD**, never a nested host. Guest
 identity is checked against the configured computer name, and domain controllers
 are rejected. First join reports accepted/reboot pending, not completed.
-Verification requires the expected domain, exact OU and healthy secure channel.
+Full verification requires the expected domain, exact OU and healthy secure channel;
+with `-SkipDirectoryChecks`, exact OU verification is explicitly omitted.
 Wrong-domain/OU or broken trust states fail without automatic unjoin/move/repair.
 Existing computer-account reuse can be blocked by domain hardening; resolve the
 specific conflict rather than disabling policy.

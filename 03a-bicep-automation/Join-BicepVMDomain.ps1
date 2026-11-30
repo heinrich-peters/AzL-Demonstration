@@ -3,6 +3,7 @@ param(
     [ValidateSet('Join', 'Verify')][string]$Action = 'Join',
     [pscredential]$LocalAdminCredential,
     [pscredential]$DomainCredential,
+    [switch]$SkipDirectoryChecks,
     [string]$ConfigPath = (Join-Path $PSScriptRoot '..\Workshop.local.psd1')
 )
 . (Join-Path $PSScriptRoot '..\shared\Common.ps1')
@@ -21,6 +22,16 @@ if ($Action -eq 'Join' -and -not $PSCmdlet.ShouldProcess(
     "$uri -> $($config.DomainJoin.DomainName), $($config.DomainJoin.OUPath)",
     'Join the Windows guest OS to local AD and schedule a guest reboot'
 )) { return }
+if ($SkipDirectoryChecks) {
+    Write-Warning 'Client AD lookups are disabled: OU existence and exact computer OU placement will not be verified. The guest still joins the configured OU and must reach AD.'
+}
+else {
+    foreach ($command in 'Get-ADOrganizationalUnit', 'Get-ADComputer') {
+        if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
+            throw "Missing $command on the client. Install client RSAT Active Directory tools, or use -SkipDirectoryChecks if this client cannot reach AD. See the Bicep runbook."
+        }
+    }
+}
 if (-not $LocalAdminCredential) {
     $LocalAdminCredential = Get-Credential -UserName $config.BicepVM.AdminUsername -Message 'Existing local administrator of the Azure Local demo VM'
 }
@@ -33,9 +44,10 @@ if (-not $LocalAdminCredential -or $LocalAdminCredential.UserName -cne $config.B
 }
 $guestCredential = [pscredential]::new(
     "$($config.BicepVM.ComputerName)\$($config.BicepVM.AdminUsername)", $LocalAdminCredential.Password)
-Get-Command Get-ADOrganizationalUnit, Get-ADComputer -ErrorAction Stop | Out-Null
-$null = Get-ADOrganizationalUnit -Identity $config.DomainJoin.OUPath `
-    -Server $config.DomainJoin.DomainName -Credential $DomainCredential -ErrorAction Stop
+if (-not $SkipDirectoryChecks) {
+    $null = Get-ADOrganizationalUnit -Identity $config.DomainJoin.OUPath `
+        -Server $config.DomainJoin.DomainName -Credential $DomainCredential -ErrorAction Stop
+}
 $session = New-PSSession -ConnectionUri $uri -Credential $guestCredential -Authentication Negotiate -ErrorAction Stop
 try {
     $status = Invoke-Command -Session $session -ArgumentList $config -ScriptBlock {
@@ -58,13 +70,18 @@ try {
         if ($status.Domain -ine $config.DomainJoin.DomainName -or -not $status.SecureChannel) {
             throw 'Guest is in a different domain or its secure channel is unhealthy. No automatic unjoin/repair was attempted.'
         }
-        $computer = Get-ADComputer -Identity $config.BicepVM.ComputerName -Server $config.DomainJoin.DomainName `
-            -Credential $DomainCredential -ErrorAction Stop
-        $parentOu = $computer.DistinguishedName.Substring($computer.DistinguishedName.IndexOf(',') + 1)
-        if ($parentOu -ine $config.DomainJoin.OUPath) {
-            throw "AD computer is not in the configured OU: $($computer.DistinguishedName)"
+        if (-not $SkipDirectoryChecks) {
+            $computer = Get-ADComputer -Identity $config.BicepVM.ComputerName -Server $config.DomainJoin.DomainName `
+                -Credential $DomainCredential -ErrorAction Stop
+            $parentOu = $computer.DistinguishedName.Substring($computer.DistinguishedName.IndexOf(',') + 1)
+            if ($parentOu -ine $config.DomainJoin.OUPath) {
+                throw "AD computer is not in the configured OU: $($computer.DistinguishedName)"
+            }
+            Write-Host "VERIFIED: $($status.Name) is joined to $($status.Domain), in the configured OU, with a healthy secure channel."
         }
-        Write-Host "VERIFIED: $($status.Name) is joined to $($status.Domain), in the configured OU, with a healthy secure channel."
+        else {
+            Write-Host "VERIFIED: $($status.Name) is joined to $($status.Domain) with a healthy secure channel. OU placement was NOT verified."
+        }
     }
     elseif ($Action -eq 'Verify') {
         throw 'The guest is not domain joined. Complete Join and wait for its reboot before verifying.'

@@ -55,7 +55,10 @@ claiming a live disconnected demonstration.
   API uses an explicit kubeconfig/context; credentials must work locally for
   disconnected claims. Do not present an Entra token or public Arc proxy as offline.
 - For the AD guest-configuration example, prepare client RSAT, an existing OU
-  and delegated joiner. Prepare trusted guest WinRM HTTPS in the Windows image
+  and delegated joiner. Client RSAT/direct AD access are optional when using
+  `-SkipDirectoryChecks`; guest AD connectivity is still required.
+  Follow the [client RSAT installation instructions](../03a-bicep-automation/README.md#install-client-rsat-active-directory-tools)
+  on the machine running the join script. Prepare trusted guest WinRM HTTPS in the Windows image
   or by your approved guest bootstrap procedure. No host remoting is required.
 - Pre-create Entra test users/groups for the short **online** RBAC comparison.
   Local management RBAC, guest AD membership and Kubernetes RBAC are distinct.

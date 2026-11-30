@@ -110,8 +110,16 @@ function Invoke-Case {
     $state['MissingBicep'] = $false
     $state['BicepFails'] = $false
     $state['MissingModule'] = ''
+    $state['MissingADCommand'] = ''
+    $state['ADLookupBlocked'] = $false
     $state['PreviewCount'] = 0
     $state['DeploymentState'] = 'Succeeded'
+    $state['DeploymentOutputs'] = @{
+        machineResourceId = @{ type = 'String'; value = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-azldemo-test/providers/Microsoft.HybridCompute/machines/azldemo-bicep' }
+        vmInstanceResourceId = @{ type = 'String'; value = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-azldemo-test/providers/Microsoft.HybridCompute/machines/azldemo-bicep/providers/Microsoft.AzureStackHCI/virtualMachineInstances/default' }
+        networkInterfaceId = @{ type = 'String'; value = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-azldemo-test/providers/Microsoft.AzureStackHCI/networkInterfaces/azldemo-bicep-nic' }
+        guestComputerName = @{ type = 'String'; value = 'azlbicep01' }
+    }
     $state['JoinSucceeded'] = $true
     $state['RebootExitCode'] = 0
     $state['SecureChannel'] = $true
@@ -353,6 +361,7 @@ function az {
 function Get-Command {
     param($Name, $ErrorAction)
     if ($Name -eq 'bicep' -and $state.MissingBicep) { return }
+    if ($Name -eq $state.MissingADCommand) { return }
     Microsoft.PowerShell.Core\Get-Command @PSBoundParameters
 }
 function Get-Module {
@@ -381,15 +390,17 @@ function New-AzResourceGroupDeployment {
     Assert-True ($Mode -eq 'Incremental') 'ARM deployment must not delete unrelated RG resources.'
     $state['DeploymentParameters'] = $TemplateParameterObject
     $state.Writes.Add("BicepDeploy:$ResourceGroupName")
-    [pscustomobject]@{ ProvisioningState = $state.DeploymentState; Outputs = @{} }
+    [pscustomobject]@{ ProvisioningState = $state.DeploymentState; Outputs = $state.DeploymentOutputs }
 }
 function Get-ADOrganizationalUnit {
     param($Identity, $Server, $Credential, $ErrorAction)
+    if ($state.ADLookupBlocked) { throw 'Client has no AD connectivity.' }
     Assert-True ($Identity -eq 'OU=Workshop,DC=lab,DC=example' -and $Server -eq 'lab.example') 'Wrong OU/domain lookup.'
     [pscustomobject]@{ DistinguishedName = $Identity }
 }
 function Get-ADComputer {
     param($Identity, $Server, $Credential, $ErrorAction)
+    if ($state.ADLookupBlocked) { throw 'Client has no AD connectivity.' }
     Assert-True ($Identity -eq 'azlbicep01' -and $Server -eq 'lab.example') 'Wrong AD computer lookup.'
     [pscustomobject]@{ DistinguishedName = $state.ADComputerDn }
 }
@@ -734,6 +745,25 @@ try {
         $state.DeploymentState = 'Failed'
         Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } 'did not succeed'
     }
+    Invoke-Case 'Bicep prints complete nested output values and preserves returned ARM outputs' {
+        $result = @(& $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin 6>&1)
+        $messages = @($result | Where-Object { $_ -is [Management.Automation.InformationRecord] } |
+            ForEach-Object { $_.ToString() })
+        foreach ($name in $state.DeploymentOutputs.Keys) {
+            Assert-True ($messages -contains "${name}: $($state.DeploymentOutputs[$name].value)") "Output $name was empty, nested or truncated."
+        }
+        $returned = @($result | Where-Object { $_ -is [Collections.IDictionary] })
+        Assert-True ($returned.Count -eq 1 -and
+            $returned[0].machineResourceId.value -eq $state.DeploymentOutputs.machineResourceId.value) 'ARM output dictionary was not preserved.'
+    }
+    Invoke-Case 'Bicep reports missing outputs even after successful ARM provisioning' {
+        $state.DeploymentOutputs.Remove('machineResourceId')
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } "output 'machineResourceId' is missing"
+    }
+    Invoke-Case 'Bicep reports genuinely empty output values' {
+        $state.DeploymentOutputs.guestComputerName.value = ''
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } "output 'guestComputerName' is empty or invalid"
+    }
     Invoke-Case 'Bicep public wrapper refuses disconnected mode instead of redirecting' {
         Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'"))
         Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } 'public-ARM stand-in only'
@@ -743,10 +773,42 @@ try {
         & $adJoin -ConfigPath $configPath -Action Join -WhatIf
         Assert-True ($state.Writes.Count -eq 0) 'AD WhatIf changed the guest.'
     }
+    foreach ($command in 'Get-ADOrganizationalUnit', 'Get-ADComputer') {
+        Invoke-Case "AD join reports missing client RSAT cmdlet: $command" {
+            $state.MissingADCommand = $command
+            Assert-Throws { & $adJoin -ConfigPath $configPath -Action Join -Confirm:$false } "Missing $command on the client"
+            Assert-True ($state.Writes.Count -eq 0 -and -not $state.SessionClosed) 'Missing RSAT allowed a guest session or mutation.'
+        }
+    }
     Invoke-Case 'AD guest remoting refuses insecure HTTP rather than bypassing TLS' {
         Set-Content $configPath -Value ($template.Replace('https://azlbicep01.lab.example:5986/wsman', 'http://azlbicep01.lab.example:5985/wsman'))
         Assert-Throws { & $adJoin -ConfigPath $configPath -Action Join -Confirm:$false } 'expected guest HTTPS'
         Assert-True ($state.Writes.Count -eq 0) 'Insecure guest endpoint was used.'
+    }
+    Invoke-Case 'AD join can skip all client directory checks without RSAT or AD connectivity' {
+        $state.MissingADCommand = 'Get-ADOrganizationalUnit'
+        $state.ADLookupBlocked = $true
+        & $adJoin -ConfigPath $configPath -Action Join -SkipDirectoryChecks `
+            -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'JoinAD,ScheduleGuestReboot') 'Optional directory checks prevented guest join.'
+    }
+    Invoke-Case 'AD verify without directory access reports membership and trust but not OU placement' {
+        $state.MissingADCommand = 'Get-ADComputer'
+        $state.ADLookupBlocked = $true
+        $state.Guest.PartOfDomain = $true
+        $state.Guest.Domain = 'lab.example'
+        $result = @(& $adJoin -ConfigPath $configPath -Action Verify -SkipDirectoryChecks `
+            -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner 6>&1)
+        Assert-True (($result | Out-String) -match 'OU placement was NOT verified') 'Limited verification claimed OU validation.'
+        Assert-True ($state.Writes.Count -eq 0 -and $state.SessionClosed) 'Verify wrote or left a guest session open.'
+    }
+    Invoke-Case 'Skipping client directory checks does not bypass guest trust verification' {
+        $state.ADLookupBlocked = $true
+        $state.Guest.PartOfDomain = $true
+        $state.Guest.Domain = 'lab.example'
+        $state.SecureChannel = $false
+        Assert-Throws { & $adJoin -ConfigPath $configPath -Action Verify -SkipDirectoryChecks `
+            -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner } 'secure channel is unhealthy'
     }
     Invoke-Case 'AD join uses configured OU/account and schedules only a guest reboot without Azure' {
         $state.CloudMode = 'Missing'

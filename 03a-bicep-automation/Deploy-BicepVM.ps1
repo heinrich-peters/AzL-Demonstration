@@ -70,6 +70,20 @@ else {
     if ($deployment.ProvisioningState -ne 'Succeeded') {
         throw "VM deployment did not succeed: $($deployment.ProvisioningState)"
     }
-    $deployment.Outputs
+    $outputValues = [ordered]@{}
+    foreach ($name in 'machineResourceId', 'vmInstanceResourceId', 'networkInterfaceId', 'guestComputerName') {
+        if (-not $deployment.Outputs -or $deployment.Outputs.Keys -notcontains $name) {
+            throw "ARM deployment succeeded, but expected output '$name' is missing. Inspect deployment azldemo-bicep-vm in the portal."
+        }
+        $value = $deployment.Outputs[$name].Value
+        if ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value)) {
+            throw "ARM deployment succeeded, but expected output '$name' is empty or invalid. Inspect deployment azldemo-bicep-vm in the portal."
+        }
+        $outputValues[$name] = $value
+    }
     Write-Host 'ARM deployment succeeded. Use the VM resource in the portal/CLI for lifecycle; join AD through the guest OS workflow.'
+    foreach ($name in $outputValues.Keys) {
+        Write-Host "${name}: $($outputValues[$name])"
+    }
+    $deployment.Outputs
 }

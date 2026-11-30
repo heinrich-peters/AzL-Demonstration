@@ -7,7 +7,12 @@ param(
 . (Join-Path $PSScriptRoot '..\shared\Common.ps1')
 $config = Read-WorkshopConfig $ConfigPath
 $cp = Assert-WorkshopControlPlane $config
-$null = Assert-WorkshopControlPlaneSandbox $config
+if (-not $SkipVM -or -not $SkipKubernetes) {
+    $null = Assert-WorkshopControlPlaneSandbox $config
+}
+else {
+    Write-Host 'Pre-provisioning check: sandbox RG and workload probes skipped. Create the tagged RG before workload validation.'
+}
 foreach ($extension in 'stack-hci-vm', 'aksarc') {
     Invoke-WorkshopAz @('extension', 'show', '--name', $extension) | Select-Object name, version
 }

@@ -73,6 +73,12 @@ az account set --subscription '<LocalBox-workload-subscription>'
 .\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM -SkipKubernetes
 ```
 
+With **both** skip switches, this pre-provisioning check validates the CLI target
+and installed extensions without requiring an existing sandbox RG, VM or AKS
+cluster. It does not certify workload readiness. After creating the tagged RG
+and workloads, run without the switches for full probes. If either workload
+check is enabled, the RG must exist and pass the sandbox safety checks.
+
 Actual disconnected operations: follow the appliance operator's
 [CLI setup](https://learn.microsoft.com/en-us/azure/azure-local/manage/disconnected-operations-cli)
 to trust its CA and register its supplied cloud configuration. Then, in a

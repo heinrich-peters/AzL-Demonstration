@@ -31,7 +31,7 @@ The outer Azure VM, billing and remote access also remain cloud dependencies.
 | Topic | What the live LocalBox demo proves | Production disconnected counterpart |
 | --- | --- | --- |
 | Subscriptions / RGs / governance | Public portal comparison | Local subscriptions, RGs and supported governance through local ARM |
-| Access levels | Entra groups with Azure RBAC, explicitly online | Local RBAC with the supported local identity integration; not cloud Entra sign-in |
+| Access levels | Entra PIM group activation with Azure RBAC, explicitly online | Local RBAC with the supported local identity integration; not cloud Entra sign-in/PIM |
 | VM provisioning and lifecycle | Azure Local-managed VM via portal/Bicep/`stack-hci-vm` | Local portal/API and Azure Local resource providers |
 | Networking / SDN | Managed logical networks, NICs and prepared SDN topology | Supported local networking resources and APIs |
 | AKS provisioning and node pools | `az aksarc` against the management plane | `az aksarc` against the installed local control plane |
@@ -49,7 +49,7 @@ must not be promised.
 | --- | ---: | --- |
 | [00 - Readiness and management endpoints](00-readiness/README.md) | 20 | Identify which portal/control plane is actually present |
 | [01 - Portal and landing zones](01-portal-and-landing-zones/README.md) | 25 | Explain subscriptions, RGs and governance |
-| [02 - Entra-backed Azure RBAC](02-entra-rbac/README.md) | 25 | Compare Reader/Contributor in an online sandbox |
+| [02 - Entra-backed Azure RBAC](02-entra-rbac/README.md) | 25 | Private-browser no-access baseline, then PIM Reader/Contributor activation |
 | [03 - Azure Local VM lifecycle](03-local-vm-lifecycle/README.md) | 30 | Create through the portal; inspect/start/stop via management APIs |
 | [03a - Bicep and AD automation](03a-bicep-automation/README.md) | 30 | Explain/rehearse the same VM's IaC creation and guest domain join |
 | [04 - Azure Local networking / SDN](04-local-networking/README.md) | 25 | Inspect managed NIC/logical-network resources, not host switches |
@@ -90,9 +90,9 @@ Copy-Item .\Workshop.example.psd1 .\Workshop.local.psd1
 az cloud set --name AzureCloud
 az login --tenant '<configured-tenant>'
 az account set --subscription '<configured-subscription>'
-# Before VM/AKS provisioning:
+# Initial endpoint/tool check; no sandbox RG or workloads required:
 .\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM -SkipKubernetes
-# After provisioning and credential preparation:
+# Create the tagged sandbox (section 01), provision workloads and prepare credentials:
 .\00-readiness\Test-WorkshopReadiness.ps1
 # Repository-only validation, no live infrastructure calls:
 .\tests\Test-Workshop.ps1

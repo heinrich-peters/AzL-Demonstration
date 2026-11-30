@@ -95,6 +95,7 @@ function Invoke-Case {
     $state['Available'] = 1
     $state['AzCalls'] = [Collections.Generic.List[object]]::new()
     $state['CliMode'] = 'Correct'
+    $state['CliGroupMissing'] = $false
     $state['PowerState'] = 'Running'
     $state['PowerStuck'] = $false
     $state['ManagedTags'] = $true
@@ -276,10 +277,19 @@ function az {
             }
         }
         'group show *' {
+            if ($state.CliGroupMissing) {
+                Set-Variable -Name LASTEXITCODE -Value 3 -Scope 1 -WhatIf:$false -Confirm:$false
+                'ResourceGroupNotFound: sandbox RG has not been created'
+                return
+            }
             @{
                 id = "/subscriptions/$($cp.SubscriptionId)/resourceGroups/$($cp.ResourceGroup)"
                 tags = @{ Workshop = 'AzureLocalDisconnectedDemo'; Purpose = 'Disposable' }
             }
+        }
+        'extension show *' {
+            $nameIndex = [array]::IndexOf($arguments, '--name')
+            @{ name = $arguments[$nameIndex + 1]; version = 'mock-version' }
         }
         'resource list *' {
             if ($state.AKSExists) { @(@{ name = $c.AKS.Name }) } else { @() }
@@ -398,6 +408,7 @@ $vmAction = Join-Path $root '03-local-vm-lifecycle\Invoke-AzureLocalVMAction.ps1
 $aksAction = Join-Path $root '05-local-kubernetes\Invoke-AzureLocalAKS.ps1'
 $bicepDeploy = Join-Path $root '03a-bicep-automation\Deploy-BicepVM.ps1'
 $adJoin = Join-Path $root '03a-bicep-automation\Join-BicepVMDomain.ps1'
+$readiness = Join-Path $root '00-readiness\Test-WorkshopReadiness.ps1'
 
 try {
     Invoke-Case 'All PowerShell files parse' {
@@ -431,6 +442,27 @@ try {
     }
     Invoke-Case 'Missing configuration is explicit' {
         Assert-Throws { Read-WorkshopConfig (Join-Path $temporary 'missing.psd1') } 'Missing configuration'
+    }
+    Invoke-Case 'Pre-provisioning readiness works before the sandbox RG exists' {
+        $state.CliGroupMissing = $true
+        & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes
+        Assert-True (@($state.AzCalls | Where-Object { $_[0] -eq 'extension' }).Count -eq 2) 'Extension checks were skipped.'
+        Assert-True (@($state.AzCalls | Where-Object {
+            $_[0] -notin 'cloud', 'account', 'extension'
+        }).Count -eq 0) 'Pre-provisioning readiness queried a missing RG or workload.'
+    }
+    Invoke-Case 'Pre-provisioning readiness still rejects the wrong CLI target' {
+        $state.CliMode = 'WrongSubscription'
+        Assert-Throws { & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes } 'Wrong CLI cloud'
+    }
+    foreach ($skip in @(@{}, @{ SkipVM = $true }, @{ SkipKubernetes = $true })) {
+        Invoke-Case "Workload readiness requires the RG with switches: $($skip.Keys -join ',')" {
+            $state.CliGroupMissing = $true
+            Assert-Throws { & $readiness -ConfigPath $configPath @skip } 'ResourceGroupNotFound'
+            Assert-True (@($state.AzCalls | Where-Object {
+                $_[0] -in 'stack-hci-vm', 'aksarc'
+            }).Count -eq 0) 'Missing RG allowed workload probes.'
+        }
     }
     Invoke-Case 'RG cleanup WhatIf never writes' {
         & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -WhatIf

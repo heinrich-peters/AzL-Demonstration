@@ -48,21 +48,23 @@ must not be promised.
 
 | Folder / use case | Minutes | Outcome |
 | --- | ---: | --- |
-| [00 - Readiness and management endpoints](00-readiness/README.md) | 20 | Identify which portal/control plane is actually present |
-| [01 - Portal and landing zones](01-portal-and-landing-zones/README.md) | 20 | Explain subscriptions, RGs and governance |
+| [00 - Readiness and management endpoints](00-readiness/README.md) | 15 | Identify which portal/control plane is actually present |
+| [01 - Portal and landing zones](01-portal-and-landing-zones/README.md) | 15 | Explain subscriptions, RGs and governance |
 | [02 - Entra-backed Azure RBAC](02-entra-rbac/README.md) | 25 | Private-browser no-access baseline, then PIM Reader/Contributor activation |
-| [03 - Azure Local VM lifecycle](03-local-vm-lifecycle/README.md) | 30 | Create through the portal; inspect/start/stop via management APIs |
+| [02a - Cluster portal and LocalBox architecture](02a-cluster-portal-tour/README.md) | 25 | Tour hosts, images, storage, logical networks/NSGs, machines and AKS prerequisites |
+| [03 - Azure Local VM lifecycle](03-local-vm-lifecycle/README.md) | 25 | Create through the portal; inspect/start/stop via management APIs |
 | [03a - Bicep and AD automation](03a-bicep-automation/README.md) | 30 | Explain/rehearse the same VM's IaC creation and guest domain join |
-| [04 - Azure Local networking / SDN](04-local-networking/README.md) | 20 | Inspect managed NIC/logical-network resources, not host switches |
+| [04 - Azure Local networking / SDN](04-local-networking/README.md) | 15 | Inspect managed NIC/logical-network resources, not host switches |
 | Break | 10 | |
-| [05 - AKS infrastructure and application](05-local-kubernetes/README.md) | 35 | Create/inspect AKS, scale a managed node pool, then deploy an application |
+| [05 - AKS infrastructure and application](05-local-kubernetes/README.md) | 30 | Create/inspect AKS, scale a managed node pool, then deploy an application |
 | [05a - Azure Update Manager](05a-update-manager/README.md) | 20 | Inspect Azure Local solution updates; distinguish guest patching and disconnected maintenance |
 | [06 - Scoped cleanup](06-scoped-cleanup/README.md) | 20 | Delete disposable managed resources, preserving shared infrastructure |
 | Discussion / buffer | 10 | Map the demonstrated model to the customer's disconnected deployment |
 | **Total** | **240** | **4 hours** |
 
-For 3 hours: readiness 15, portal 15, RBAC 15, VM 15, Bicep/AD 25, networking 15,
-break 10, AKS 35, Update Manager 10, cleanup 15, discussion 10 = 180 minutes.
+For 3 hours: readiness 10, portal 10, RBAC 15, cluster tour 15, VM 15,
+Bicep/AD 20, networking 10, break 10, AKS 35, Update Manager 10, cleanup 15,
+discussion 15 = 180 minutes.
 Prestage VM/AKS creation for the short version; show the API request and existing
 deployment evidence rather than waiting for all first boots live. The portal and
 Bicep walkthroughs are alternative creation paths for **one** VM, not two guests.

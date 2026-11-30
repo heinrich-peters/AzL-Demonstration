@@ -13,6 +13,10 @@ availability of its public management endpoint.
 
 ## Provision through the portal (10 minutes)
 
+Use the prerequisite inventory from the
+[cluster portal tour](../02a-cluster-portal-tour/README.md); VM images, logical
+networks, storage paths and the custom location must already be available.
+
 1. Show the Azure Local instance, custom location, staged Windows image, storage
    path and logical network as managed resources. Explain ownership/use permissions.
 2. Choose the **disposable workload RG**, never the LocalBox infrastructure RG.
@@ -31,6 +35,19 @@ walk through the portal form here without submitting it. Deploy via Bicep, then
 return to lifecycle below. Alternatively prestage the VM via Bicep before the
 workshop and explain the portal as another client of the same management API.
 Do not adopt a portal-created untagged VM merely to bypass script safeguards.
+
+### Recorded portal creation review
+
+This **online LocalBox creation form** shows the custom location, staged image,
+storage selection, guest management and NIC count before submission. It is not
+proof that creation completed. Its example uses 4 vCPUs / 8 GiB and different
+names/tags from the Bicep workshop defaults; follow your validated configuration,
+not the screenshot's values.
+
+![Azure Local VM creation summary with image, placement and guest management](../_images/VM%20create%20-%20Summary.png)
+
+For the network form's None/Basic/Advanced NSG choices, see the
+[networking screenshots](../04-local-networking/README.md#recorded-network-security-choices).
 
 ## Lifecycle through management APIs (10 minutes)
 

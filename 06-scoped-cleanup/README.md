@@ -78,7 +78,15 @@ own folder. Remove the managed guest's stale AD computer account only after
 confirming its VM is gone, as described in section 03a. Keep the LocalBox Azure RG until the entire lab is no longer needed;
 it continues to incur Azure costs while retained.
 
-## Screenshots to add
+## Recorded deletion confirmation
 
-Sandbox inventory (including the Bicep VM if used), `-WhatIf`, confirmation, successful absence verification,
-and optionally a rehearsed lock failure.
+![Azure Portal resource group deletion confirmation listing two storage accounts](../_images/RG%20-%20Delete%2001.png)
+
+This **online confirmation dialog** lists the sandbox RG and two storage accounts,
+and requires typing the RG name. It is a pre-deletion inventory, **not successful
+deletion evidence**. If the Bicep VM/extension or other resources have since been
+added, the current inventory will differ: review it again before confirming.
+Do not use the screenshot's resource count as a safety check.
+
+Still to capture: current sandbox inventory (including the Bicep VM if used),
+`-WhatIf`, successful absence verification and optionally a rehearsed lock failure.

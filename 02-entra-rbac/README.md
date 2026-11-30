@@ -161,15 +161,23 @@ preexisting assignment may do so. Do not claim a deny boundary.
   users, PIM eligibility and membership settings are not deleted; manage those
   separately.
 
-## Screenshots to add
+## Recorded portal screenshots
 
-No-access baseline, admin/limited-user comparison, Reader denial, Contributor
-create/change/delete, and inherited scope entries. Existing captures:
+**Online Entra group inventory:** the Reader and Contributor security groups.
+Despite the filename, this capture does not show eligible membership, an activation
+request or successful PIM activation.
 
-- [PIM group membership activation](../_images/PIM%20enable%20Group%20membership.png)
-- [Resource group IAM](../_images/RG%20-%20IAM.png)
+![Reader and Contributor security group inventory](../_images/PIM%20enable%20Group%20membership.png)
 
-Redact tenant/user information before sharing.
+**Sandbox RG IAM:** active, permanent role assignments to the two groups.
+Those group role assignments are separate from the user's time-limited PIM
+membership; this screenshot does not prove the demo user's effective access.
+
+![Reader and Contributor group role assignments at resource scope](../_images/RG%20-%20IAM.png)
+
+Still to capture: no-access baseline, actual PIM activation, admin/limited-user
+comparison, Reader denial, Contributor create/change/delete and inherited scope
+entries. Review redaction before sharing.
 
 ## References
 

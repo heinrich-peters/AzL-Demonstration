@@ -33,6 +33,29 @@ requires NIC creation through CLI, and logical-network blades may not fully
 load. Use the local API/CLI rather than promising every public portal blade.
 Shared networks were prepared before the workshop; this demo only reads them.
 
+## Recorded network security choices
+
+These are **online portal creation forms**, not the resulting network's applied
+policy or a connectivity test. The selected logical network shows static IPv4
+with automatic address allocation; this is not evidence that DHCP is used.
+
+**None:** no NSG selected in this form. This does not bypass the guest firewall
+or prove internet reachability; the warning must be read in the context of actual
+routing and the outer hosting network.
+
+![Azure Local NIC creation with no NSG selected](../_images/VM%20create%20-%20Network%20-%20NSG%2001.png)
+
+**Basic:** the form proposes selected inbound ports, here RDP. This is an example,
+not a recommendation to expose RDP publicly. Review permitted sources and effective
+rules before applying anything.
+
+![Azure Local NIC creation with Basic NSG and RDP selected](../_images/VM%20create%20-%20Network%20-%20NSG%2002.png)
+
+**Advanced:** the form selects an existing NSG. Inspect that NSG's rules and actual
+NIC/logical-network association to establish what is enforced.
+
+![Azure Local NIC creation with an existing NSG selected](../_images/VM%20create%20-%20Network%20-%20NSG%2003.png)
+
 ## Prepared SDN walkthrough (5 minutes)
 
 If a tenant SDN topology is already configured and supported for the demonstrated

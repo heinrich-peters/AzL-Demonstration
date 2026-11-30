@@ -95,6 +95,23 @@ Review the actual ARM what-if before every rerun. A successful ARM deployment
 is not proof of guest application readiness or domain membership.
 Omit `-JoinDomain` and `-DomainCredential` for a workgroup-only VM deployment.
 
+### Recorded template and deployment evidence
+
+The **portal-generated template overview** illustrates secure password parameters,
+the HCI machine/VM instance, NIC, disk and domain join extension. It is a different
+template from this repository's Bicep: parameter names, disk resources and extension
+name can differ. Use it to explain the resource model, not as the exact parameter
+contract of the wrapper.
+
+![Portal template overview with secure parameters and domain join extension](../_images/VM%20create%20-%20Template%20%28overview%29.png)
+
+The **completed online ARM deployment** below reports successful operations for
+the machine, NIC, VM instance and `domainJoinExtension`. This is recorded
+deployment evidence, not proof of present-day guest health, secure-channel health
+or exact AD OU placement.
+
+![Completed Bicep deployment including domain join extension](../_images/VM%20-%20Bicep%20Deployment%20Success.png)
+
 The wrapper prints the four actual output strings (resource IDs and guest name)
 without table truncation, and still returns the original ARM output dictionary
 for callers. A `Key / Value` table showing `...` can be PowerShell's abbreviated

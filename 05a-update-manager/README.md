@@ -76,6 +76,21 @@ on the shared nested LocalBox infrastructure during the customer workshop.
 5. Explain that patching/rebooting the guest can interrupt the HTTP/AD demo.
    No live installation or reboot is needed for this slot.
 
+### Recorded machine inventory
+
+![Azure Update Manager machine inventory and assessment status](../_images/Azure%20Update%20Manager%20-%20Machine%20Overview.png)
+
+This is the **online Machines view**, not the **Azure Local solution update**
+inventory. It includes both Arc-enabled servers and an Azure VM. The demo machine
+is **Checking for updates**: no completed assessment or installation is shown.
+Other entries illustrate missing update data, pending updates and pending reboot;
+these recorded counts are not current compliance results. The banner also shows
+that periodic assessment is not enabled for every machine.
+
+Use the **Azure Local** navigation item to explain the separate infrastructure
+update workflow. Do not select the listed cluster hosts, domain controller or
+router for generic guest patching just because they appear in this inventory.
+
 ## 3. Return to the disconnected scenario (3 minutes)
 
 - Solution updates and appliance updates use **different** local workflows.

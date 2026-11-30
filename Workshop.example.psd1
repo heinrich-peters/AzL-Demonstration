@@ -40,10 +40,11 @@
         DnsServers = @('REPLACE-WITH-LOCAL-AD-DNS-IP')
     }
     DomainJoin = @{
+        # Used by Deploy-BicepVM.ps1 -JoinDomain; passwords are secure runtime parameters.
         DomainName = 'REPLACE-WITH-LOCAL-AD-DNS-DOMAIN'
         OUPath = 'OU=Workshop,DC=REPLACE,DC=local'
         Username = 'REPLACE-WITH-DOMAIN\joiner'
-        # Guest OS remoting only, not host management. Trusted matching TLS certificate required.
+        # Optional legacy guest workflow/verification only; extension deployment does not use WinRM.
         GuestConnectionUri = 'https://azlbicep01.lab.example:5986/wsman'
         # No passwords here. Scripts prompt or accept PSCredential parameters.
     }

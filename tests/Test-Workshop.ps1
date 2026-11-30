@@ -86,6 +86,7 @@ function Invoke-Case {
     $state['InputText'] = ''
     $state['Deleted'] = $false
     $state['CloudMode'] = 'Correct'
+    $state['ExistingBicepVM'] = $false
     $state['TagMode'] = 'Allow'
     $state['Locks'] = @()
     $state['Namespace'] = '{"metadata":{"labels":{"workshop":"AzureLocalDisconnectedDemo"}}}'
@@ -161,6 +162,13 @@ function Get-AzResourceGroup {
 }
 function Get-AzResource {
     param($ResourceGroupName, $ErrorAction)
+    if ($state.ExistingBicepVM) {
+        [pscustomobject]@{
+            Name = 'azldemo-bicep'
+            Tags = @{ Workshop = 'AzureLocalDisconnectedDemo'; Purpose = 'Disposable'; UseCase = 'BicepVM' }
+        }
+        return
+    }
     if ($state.CloudMode -eq 'Collision') {
         [pscustomobject]@{ Name = 'azldemo-bicep'; Tags = @{} }
         return
@@ -707,6 +715,7 @@ try {
     }
     Invoke-Case 'Bicep WhatIf does not compile, prompt or deploy' {
         & $bicepDeploy -ConfigPath $configPath -Action Deploy -WhatIf
+        & $bicepDeploy -ConfigPath $configPath -Action Deploy -JoinDomain -WhatIf
         Assert-True ($state.BicepBuilds -eq 0 -and $state.Writes.Count -eq 0) 'Bicep WhatIf performed work beyond preview.'
     }
     Invoke-Case 'Bicep rejects foreign resource name collisions' {
@@ -725,6 +734,38 @@ try {
         & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin
         Assert-True (($state.Writes -join ',') -eq 'BicepDeploy:rg-azldemo-test') 'Wrong Bicep deployment scope.'
         Assert-True ($state.DeploymentParameters.dnsServers[0] -eq '192.168.1.254') 'AD DNS was not passed to the template.'
+    }
+    Invoke-Case 'Deployment-time AD join forwards secure credentials without client AD or remoting' {
+        $state.ADLookupBlocked = $true
+        $state.MissingADCommand = 'Get-ADOrganizationalUnit'
+        foreach ($action in 'Preview', 'Deploy') {
+            & $bicepDeploy -ConfigPath $configPath -Action $action -JoinDomain `
+                -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner
+            Assert-True ($state.DeploymentParameters.joinDomain -eq $true -and
+                $state.DeploymentParameters.domainName -eq 'lab.example' -and
+                $state.DeploymentParameters.domainOuPath -eq 'OU=Workshop,DC=lab,DC=example' -and
+                $state.DeploymentParameters.domainJoinUsername -eq 'LAB\joiner' -and
+                $state.DeploymentParameters.domainJoinPassword -is [securestring]) 'Domain join inputs were missing, changed or insecure.'
+        }
+        Assert-True (($state.Writes -join ',') -eq 'BicepDeploy:rg-azldemo-test' -and
+            -not $state.SessionClosed) 'Deployment join invoked the legacy guest workflow.'
+    }
+    Invoke-Case 'Deployment-time AD join rejects an unexpected joiner before ARM deployment' {
+        $wrongJoiner = [pscredential]::new('LAB\other', [securestring]::new())
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -JoinDomain `
+            -LocalAdminCredential $localAdmin -DomainCredential $wrongJoiner } 'configured DomainJoin.Username'
+        Assert-True ($state.Writes.Count -eq 0) 'Wrong joiner reached deployment.'
+    }
+    Invoke-Case 'Domain credentials require explicit deployment-time join opt-in' {
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy `
+            -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner } 'requires -JoinDomain'
+        Assert-True ($state.Writes.Count -eq 0) 'Unrequested domain credentials reached deployment.'
+    }
+    Invoke-Case 'Deployment-time AD join refuses an existing VM without mutation' {
+        $state.ExistingBicepVM = $true
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -JoinDomain `
+            -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner } 'VM already exists'
+        Assert-True ($state.Writes.Count -eq 0 -and $state.BicepBuilds -eq 0) 'Existing VM was changed for a creation-only join.'
     }
     Invoke-Case 'Bicep preview and deploy use the Azure Local region independently of the RG region' {
         Set-Content $configPath -Value ($template -replace

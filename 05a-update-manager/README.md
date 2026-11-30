@@ -32,9 +32,10 @@ public portal as an explicit comparison, not a claim of air-gapped capability.
 - For the optional guest comparison, prepare a supported disposable Windows/Linux
   guest with **connected guest management/Azure Arc**, supported update sources
   and the required assessment permissions. Check current service pricing.
-  The workshop Bicep template sets `provisionVMAgent=false`: VM configuration
-  agent/VM infrastructure management alone does **not** prepare that guest for
-  Azure Update Manager. Do not change or onboard it automatically for this slot.
+  The workshop Bicep template enables guest management with `-JoinDomain`, but
+  leaves `provisionVMAgent=false` without it. VM infrastructure management alone
+  does **not** prepare a guest for Azure Update Manager; verify the guest agent
+  and supported connectivity explicitly before this slot.
 - Assess the guest before the workshop; stage screenshots of compliance,
   maintenance-window settings and a completed patch run. Update Manager deploys
   its patch extensions when required; no Log Analytics workspace or Azure

@@ -2,6 +2,8 @@
 param(
     [ValidateSet('Preview', 'Deploy')][string]$Action = 'Preview',
     [pscredential]$LocalAdminCredential,
+    [switch]$JoinDomain,
+    [pscredential]$DomainCredential,
     [string]$ConfigPath = (Join-Path $PSScriptRoot '..\Workshop.local.psd1')
 )
 . (Join-Path $PSScriptRoot '..\shared\Common.ps1')
@@ -17,6 +19,12 @@ if (-not $config.ContainsKey('ControlPlane') -or $config.ControlPlane.Mode -ne '
 }
 $null = Assert-WorkshopAzureContext $config
 Assert-BicepVMConfig $config -Deployment
+if ($JoinDomain) {
+    Assert-DomainJoinConfig $config
+}
+elseif ($DomainCredential) {
+    throw 'DomainCredential requires -JoinDomain. No domain credentials will be forwarded without explicit opt-in.'
+}
 $rg = Get-AzResourceGroup -Name $config.DemoResourceGroup -ErrorAction Stop
 Assert-WorkshopSandbox $config $rg
 $vm = $config.BicepVM
@@ -26,6 +34,9 @@ foreach ($resource in $existing) {
     if (-not $resource.Tags -or $resource.Tags['Workshop'] -ne 'AzureLocalDisconnectedDemo' -or
         $resource.Tags['Purpose'] -ne 'Disposable' -or $resource.Tags['UseCase'] -ne 'BicepVM') {
         throw 'A VM/NIC name collides with a resource not owned by this Bicep demo.'
+    }
+    if ($JoinDomain -and $resource.Name -eq $vm.Name) {
+        throw 'Deployment-time domain join is a VM creation workflow. This VM already exists; use a new disposable VM name/computer name or the documented guest workflow. No resources were deleted.'
     }
 }
 if (-not $PSCmdlet.ShouldProcess("$($rg.ResourceId)/$($vm.Name)", "ONLINE: $Action Bicep Arc-VM deployment")) {
@@ -42,6 +53,14 @@ if (-not $LocalAdminCredential) {
 if (-not $LocalAdminCredential -or $LocalAdminCredential.UserName -cne $vm.AdminUsername) {
     throw 'Supply LocalAdminCredential for the configured BicepVM.AdminUsername.'
 }
+if ($JoinDomain) {
+    if (-not $DomainCredential) {
+        $DomainCredential = Get-Credential -UserName $config.DomainJoin.Username -Message 'Delegated AD joiner for the deployment-time domain join extension'
+    }
+    if (-not $DomainCredential -or $DomainCredential.UserName -ine $config.DomainJoin.Username) {
+        throw 'Supply DomainCredential for the configured DomainJoin.Username.'
+    }
+}
 $parameters = @{
     location = $vm.Location
     vmName = $vm.Name
@@ -53,6 +72,13 @@ $parameters = @{
     logicalNetworkId = $vm.LogicalNetworkId
     storagePathId = $vm.StoragePathId
     dnsServers = $vm.DnsServers
+}
+if ($JoinDomain) {
+    $parameters.joinDomain = $true
+    $parameters.domainName = $config.DomainJoin.DomainName
+    $parameters.domainOuPath = $config.DomainJoin.OUPath
+    $parameters.domainJoinUsername = $DomainCredential.UserName
+    $parameters.domainJoinPassword = $DomainCredential.Password
 }
 $deploymentParameters = @{
     ResourceGroupName = $config.DemoResourceGroup
@@ -81,7 +107,10 @@ else {
         }
         $outputValues[$name] = $value
     }
-    Write-Host 'ARM deployment succeeded. Use the VM resource in the portal/CLI for lifecycle; join AD through the guest OS workflow.'
+    Write-Host 'ARM deployment succeeded. Use the VM resource in the portal/CLI for lifecycle.'
+    if ($JoinDomain) {
+        Write-Host 'Domain join extension provisioning succeeded as part of deployment; it can reboot the guest. Verify guest domain membership, secure channel and OU placement after recovery.'
+    }
     foreach ($name in $outputValues.Keys) {
         Write-Host "${name}: $($outputValues[$name])"
     }

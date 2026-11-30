@@ -40,9 +40,10 @@ the release's supported resource schemas. The wrapper deliberately refuses
 - Keep shared image/network/custom-location/storage-path assets outside the
   disposable RG and on the same Azure Local instance. Delegate the required
   use/read permissions across resource scopes.
-- The template provisions the VM configuration agent, not the optional connected
-  machine guest-management agent (`provisionVMAgent=false`). That choice does
-  not bypass Azure Local VM infrastructure management.
+- With `-JoinDomain`, the template enables guest management and deploys
+  `Microsoft.Compute/JsonADDomainExtension` as an Arc machine extension.
+  Without that switch, guest management remains disabled (`provisionVMAgent=false`)
+  and the VM is created without a domain join extension.
 
 ### Resource region versus RG location
 
@@ -75,12 +76,15 @@ $c = Import-PowerShellDataFile .\Workshop.local.psd1
 Disable-AzContextAutosave -Scope Process
 Connect-AzAccount -Tenant $c.TenantId -Subscription $c.SubscriptionId -Scope Process
 $localAdmin = Get-Credential -UserName $c.BicepVM.AdminUsername -Message 'New Windows VM local administrator'
+$joiner = Get-Credential -UserName $c.DomainJoin.Username -Message 'Delegated AD joiner'
 
 # Script preview: no deployment, password prompt or compilation:
-.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -WhatIf
+.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -JoinDomain -WhatIf
 # Actual ONLINE ARM what-if and incremental deployment in LocalBox:
-.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Preview -LocalAdminCredential $localAdmin
-.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -LocalAdminCredential $localAdmin
+.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Preview -JoinDomain `
+    -LocalAdminCredential $localAdmin -DomainCredential $joiner
+.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -JoinDomain `
+    -LocalAdminCredential $localAdmin -DomainCredential $joiner
 ```
 
 Walk through parameters, references/dependencies, secure inputs and outputs.
@@ -89,6 +93,7 @@ No plaintext password file or CLI argument is used. Deployment mode is
 **Incremental**, not Complete. Foreign/untagged name collisions are rejected.
 Review the actual ARM what-if before every rerun. A successful ARM deployment
 is not proof of guest application readiness or domain membership.
+Omit `-JoinDomain` and `-DomainCredential` for a workgroup-only VM deployment.
 
 The wrapper prints the four actual output strings (resource IDs and guest name)
 without table truncation, and still returns the original ARM output dictionary
@@ -120,13 +125,63 @@ parameter injection and exact API/what-if support must be rehearsed for that
 release; do not copy public-cloud parameters or put passwords in command history.
 The public wrapper is not evidence that this exact template has been tested on
 an appliance. No fallback to host-level VM creation is part of this workshop.
+In particular, the connected Arc domain join extension sample is not proof of
+disconnected extension support. Validate the specific handler, agent, local
+extension delivery and resource API against the appliance release before claiming
+the same domain join deployment works offline.
 
-## Optional guest AD join (10 minutes)
+## Deployment-time AD join (10 minutes)
+
+The primary path is now the Bicep deployment's `-JoinDomain` switch, based on the
+[Microsoft Azure Local VM/domain join quickstart](https://github.com/Azure/azure-quickstart-templates/tree/master/quickstarts/microsoft.azurestackhci/vm-windows-disks-and-adjoin).
+It creates `Microsoft.HybridCompute/machines/extensions`, publisher
+`Microsoft.Compute`, type `JsonADDomainExtension`, handler `1.3`.
+This is **not** an Azure IaaS `Microsoft.Compute/virtualMachines` resource.
+
+- Set `DomainJoin.DomainName`, `OUPath` and the full `DOMAIN\joiner` or UPN
+  `Username` in configuration. The VM's DNS must resolve AD; the guest must reach
+  domain controllers with working routing, time synchronization and AD ports.
+- Pre-create the OU and delegate the joiner only the required computer-account
+  permissions. The client does no AD queries and needs no RSAT or WinRM access.
+- The extension explicitly waits for VM-instance provisioning. Guest management
+  is enabled, so the guest also needs the supported connected Arc agent/extension
+  endpoints in LocalBox. Do not equate guest AD connectivity with Arc readiness.
+- The password is passed as a runtime `SecureString` to an `@secure()` Bicep
+  parameter and used **only in extension `protectedSettings.Password`**.
+  It is sent securely through ARM to the extension; unlike the legacy remoting
+  workflow, it is no longer kept out of the deployment path. Never put it in
+  configuration, parameter files, outputs, command-line text or transcripts.
+- `Options=3` requests domain join and computer-account creation; `Restart=true`
+  allows the extension to reboot the guest. Keep the reboot inside the demo's
+  maintenance window. AD account reuse/hardening can still cause join failures.
+- ARM must report deployment success, including extension provisioning. Inspect
+  the machine's **Extensions > domainJoinExtension** provisioning status/errors.
+  After reboot, verify domain membership, secure channel and exact OU placement
+  from the guest/AD administration tools; extension success alone does not prove
+  application recovery or replace those checks.
+
+### Your already-created VM
+
+Microsoft's [Azure Local extension guidance](https://learn.microsoft.com/en-us/azure/azure-local/manage/virtual-machine-manage-extension)
+documents domain join extensions as a **VM-creation** workflow. The wrapper
+therefore refuses `-JoinDomain` if the machine already exists. It does not silently
+attach the extension to your existing VM or delete/recreate it.
+Use a new disposable `BicepVM.Name` **and** `ComputerName` for this demonstration,
+with sufficient capacity, or keep the existing VM and use the legacy guest
+workflow below. Do not delete the working VM just to test this without reviewing
+its data and the cleanup inventory.
+
+If extension provisioning fails after VM creation, inspect the existing
+deployment and extension error before recovery; do not blindly rerun as a new
+creation or adopt another computer account.
+
+## Optional legacy guest AD join and verification
 
 Domain membership configures the **guest OS**, not the hypervisor or the VM
 resource's management identity. It remains separate from Azure Local RBAC.
-The joiner username, domain and OU are configured; passwords remain runtime
-credentials and are never sent as Bicep/ARM parameters.
+The standalone script below is retained for existing VMs and optional guest
+verification. Its credentials travel over guest HTTPS remoting, not ARM; this
+is separate from the primary extension-based creation path above.
 
 Prerequisites:
 

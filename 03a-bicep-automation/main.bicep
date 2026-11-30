@@ -13,6 +13,12 @@ param logicalNetworkId string
 param storagePathId string
 @minLength(1)
 param dnsServers array
+param joinDomain bool = false
+param domainName string = ''
+param domainOuPath string = ''
+param domainJoinUsername string = ''
+@secure()
+param domainJoinPassword string = ''
 
 var workshopTags = {
   Workshop: 'AzureLocalDisconnectedDemo'
@@ -77,7 +83,7 @@ resource instance 'Microsoft.AzureStackHCI/virtualMachineInstances@2024-01-01' =
       adminPassword: adminPassword
       windowsConfiguration: {
         provisionVMConfigAgent: true
-        provisionVMAgent: false
+        provisionVMAgent: joinDomain
       }
     }
     networkProfile: {
@@ -97,6 +103,32 @@ resource instance 'Microsoft.AzureStackHCI/virtualMachineInstances@2024-01-01' =
       vmConfigStoragePathId: storagePathId
     }
   }
+}
+
+resource domainJoin 'Microsoft.HybridCompute/machines/extensions@2024-07-10' = if (joinDomain) {
+  parent: machine
+  name: 'domainJoinExtension'
+  location: location
+  tags: workshopTags
+  properties: {
+    publisher: 'Microsoft.Compute'
+    type: 'JsonADDomainExtension'
+    typeHandlerVersion: '1.3'
+    autoUpgradeMinorVersion: true
+    settings: {
+      Name: domainName
+      OUPath: domainOuPath
+      User: domainJoinUsername
+      Restart: true
+      Options: 3
+    }
+    protectedSettings: {
+      Password: domainJoinPassword
+    }
+  }
+  dependsOn: [
+    instance
+  ]
 }
 
 output machineResourceId string = machine.id

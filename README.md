@@ -35,7 +35,7 @@ The outer Azure VM, billing and remote access also remain cloud dependencies.
 | VM provisioning and lifecycle | Azure Local-managed VM via portal/Bicep/`stack-hci-vm` | Local portal/API and Azure Local resource providers |
 | Networking / SDN | Managed logical networks, NICs and prepared SDN topology | Supported local networking resources and APIs |
 | AKS provisioning and node pools | `az aksarc` against the management plane | `az aksarc` against the installed local control plane |
-| Guest AD join | Guest OS operation using runtime credentials | Guest OS operation reaching local AD/DNS |
+| Guest AD join | Deployment-time domain join extension with secure runtime credentials | Guest AD/DNS required; validate extension availability against the appliance release |
 | Container application | `kubectl` to the AKS API using local image content | Same application/data-plane boundary; not cluster provisioning |
 | Update management | Azure Update Manager: Azure Local solution update inventory/history and guest patching comparison, explicitly online | Release-supported local solution/appliance update workflows and local guest update sources; not public Azure Update Manager |
 
@@ -102,8 +102,9 @@ az account set --subscription '<configured-subscription>'
 .\tests\Test-Workshop.ps1
 ```
 
-PowerShell 7 runs on the client; the optional AD script uses Windows guest OS
-remoting over trusted HTTPS. No workshop script requires nested-host administrator
+PowerShell 7 runs on the client; deployment-time AD join uses an extension and
+requires no client AD connectivity or WinRM. The optional legacy guest script uses
+trusted HTTPS remoting. No workshop script requires nested-host administrator
 access or uses native Hyper-V creation/lifecycle commands.
 Live appliance behavior must be rehearsed against the selected release: static
 tests are not proof that this LocalBox contains a disconnected control plane.

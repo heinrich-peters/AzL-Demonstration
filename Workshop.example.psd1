@@ -4,7 +4,7 @@
     SubscriptionId = 'REPLACE-WITH-AZURE-SUBSCRIPTION-GUID'
     LocalBoxResourceGroup = 'REPLACE-WITH-EXISTING-LOCALBOX-RG'
     DemoResourceGroup = 'rg-azldemo-workshop'
-    Location = 'westeurope'
+    Location = 'westeurope' # Sandbox RG/storage location, not necessarily the Azure Local region.
     ReaderGroupObjectId = 'REPLACE-WITH-ENTRA-GROUP-OBJECT-GUID'
     ContributorGroupObjectId = 'REPLACE-WITH-ENTRA-GROUP-OBJECT-GUID'
 
@@ -29,6 +29,7 @@
     # This Bicep wrapper targets public ARM in LocalBox; shared assets stay outside the demo RG.
     BicepVM = @{
         Name = 'azldemo-bicep'
+        Location = 'REPLACE-WITH-AZURE-LOCAL-ARM-REGION'
         ComputerName = 'azlbicep01'
         AdminUsername = 'workshopadmin'
         CustomLocationId = '/subscriptions/REPLACE/resourceGroups/REPLACE/providers/Microsoft.ExtendedLocation/customLocations/REPLACE'

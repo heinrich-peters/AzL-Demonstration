@@ -13,6 +13,10 @@ function Assert-BicepVMConfig {
         throw 'BicepVM.AdminUsername must be a simple local account name, not a domain-qualified name.'
     }
     if ($Deployment) {
+        if (-not $vm.ContainsKey('Location') -or $vm.Location -isnot [string] -or
+            $vm.Location -notmatch '^[a-z0-9]+$') {
+            throw 'Set BicepVM.Location to the Azure Local custom location ARM region, not the sandbox RG location.'
+        }
         $subscription = [regex]::Escape($Config.SubscriptionId)
         $prefix = "^/subscriptions/$subscription/resourceGroups/[^/]+/providers/"
         $types = @{

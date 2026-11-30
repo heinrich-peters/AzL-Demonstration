@@ -62,6 +62,47 @@ claiming a live disconnected demonstration.
 - Rehearse resource provisioning and record long-running operations before the
   workshop. Use screenshots as labelled fallback evidence, not false live success.
 
+## Install the Bicep client prerequisites (Windows / LocalBox)
+
+Run these **while connected, before the workshop**, using approved package
+sources:
+
+```powershell
+# Install PowerShell 7 and the standalone compiler:
+winget install --id Microsoft.PowerShell --exact
+winget install --id Microsoft.Bicep --exact
+```
+
+Open a **new PowerShell 7 terminal** (`pwsh`) so the updated PATH is available,
+then install the deployment wrapper's PowerShell modules:
+
+```powershell
+Install-Module Az.Accounts -Scope CurrentUser -Repository PSGallery
+Install-Module Az.Resources -Scope CurrentUser -Repository PSGallery
+bicep --version
+```
+
+The VS Code Bicep extension is optional editor support, not the standalone
+compiler. `az bicep install` alone does not guarantee that `bicep` is on PATH.
+Azure CLI and the staged `stack-hci-vm` / `aksarc` extensions are also required
+for the overall readiness/lifecycle demos, but the Bicep deployment wrapper
+itself uses **Az PowerShell**, not Azure CLI.
+
+Readiness now compiles the actual workshop template with `--stdout --no-restore`
+(no generated file, credentials or deployment) and checks for Az.Accounts and
+Az.Resources in `LocalBoxConnected` mode. These checks run even when both workload
+probes are skipped. In disconnected mode, compilation is still checked, but the
+public-Azure wrapper modules are not required; stage the appliance-supported
+deployment tooling separately.
+
+Installation alone is not deployment readiness: create the tagged sandbox,
+configure existing Azure Local image/network/storage/custom-location IDs, and
+set `BicepVM.Location` to their Azure Local ARM region (not the sandbox RG location).
+Then authenticate Az PowerShell with the required resource permissions as described
+in [the Bicep runbook](../03a-bicep-automation/README.md).
+For air-gapped clients, stage approved installers/modules in advance rather
+than running internet-dependent installation commands.
+
 ## Explicit CLI cloud selection
 
 LocalBox:
@@ -73,8 +114,8 @@ az account set --subscription '<LocalBox-workload-subscription>'
 .\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM -SkipKubernetes
 ```
 
-With **both** skip switches, this pre-provisioning check validates the CLI target
-and installed extensions without requiring an existing sandbox RG, VM or AKS
+With **both** skip switches, this pre-provisioning check validates Bicep compilation,
+the applicable Az modules, CLI target and installed extensions without requiring an existing sandbox RG, VM or AKS
 cluster. It does not certify workload readiness. After creating the tagged RG
 and workloads, run without the switches for full probes. If either workload
 check is enabled, the RG must exist and pass the sandbox safety checks.

@@ -26,8 +26,12 @@ the release's supported resource schemas. The wrapper deliberately refuses
   CLI and Az PowerShell contexts are independent and must both be explicit.
 - Stage a standalone `bicep` executable on PATH plus Az.Accounts/Az.Resources.
   The VS Code extension alone does not provide the executable used by this script.
+  Follow the [Windows installation commands and prerequisite check](../00-readiness/README.md#install-the-bicep-client-prerequisites-windows--localbox).
+  Run readiness with `-SkipVM -SkipKubernetes` before creating the RG; it checks
+  these tools and compiles the template without deploying.
 - Set `BicepVM` in [configuration](../Workshop.example.psd1): managed name,
-  Windows computer name, local administrator username and full resource IDs.
+  Azure Local ARM region (`BicepVM.Location`), Windows computer name,
+  local administrator username and full resource IDs.
   **No hostnames, Hyper-V GUIDs, VHDX-copy paths or host credentials are required.**
 - Stage a supported generalized Windows image through Azure Local image management.
   It must support unattended first boot and the Azure Local VM configuration
@@ -39,6 +43,30 @@ the release's supported resource schemas. The wrapper deliberately refuses
 - The template provisions the VM configuration agent, not the optional connected
   machine guest-management agent (`provisionVMAgent=false`). That choice does
   not bypass Azure Local VM infrastructure management.
+
+### Resource region versus RG location
+
+The top-level `Location` controls the sandbox RG/storage examples.
+**`BicepVM.Location` controls the Azure Local NIC and HCI machine resources**.
+The RG's metadata location does not determine where its resources must be created.
+For example, an RG in `swedencentral` can contain Azure Local resources registered
+in `westeurope`; do not move or recreate the RG to fix this deployment error.
+
+Find the Azure Local custom location's ARM region using your explicitly selected
+CLI context:
+
+```powershell
+$c = Import-PowerShellDataFile .\Workshop.local.psd1
+az resource show --ids $c.BicepVM.CustomLocationId --query location --output tsv
+```
+
+Set that returned region in `BicepVM.Location` in your private configuration.
+Check that the referenced image, logical network and storage path belong to the
+same Azure Local deployment/region. Do not choose an arbitrary region from the
+error's supported-region list: use the region of your existing Azure Local assets.
+This is an ARM registration region, not the physical location of the hosts.
+Then rerun ARM Preview before Deploy; a failed deployment may have left resources
+behind. The wrapper retains its ownership checks and incremental deployment mode.
 
 ## Bicep creation (10 minutes)
 

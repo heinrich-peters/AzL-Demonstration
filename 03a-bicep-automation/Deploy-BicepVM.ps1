@@ -43,7 +43,7 @@ if (-not $LocalAdminCredential -or $LocalAdminCredential.UserName -cne $vm.Admin
     throw 'Supply LocalAdminCredential for the configured BicepVM.AdminUsername.'
 }
 $parameters = @{
-    location = $config.Location
+    location = $vm.Location
     vmName = $vm.Name
     computerName = $vm.ComputerName
     adminUsername = $vm.AdminUsername

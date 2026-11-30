@@ -29,6 +29,7 @@ $template = @'
     }
     BicepVM = @{
         Name = 'azldemo-bicep'
+        Location = 'westeurope'
         ComputerName = 'azlbicep01'
         AdminUsername = 'workshopadmin'
         CustomLocationId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.ExtendedLocation/customLocations/test'
@@ -106,6 +107,9 @@ function Invoke-Case {
     $state['PoolCount'] = 2
     $state['SessionClosed'] = $false
     $state['BicepBuilds'] = 0
+    $state['MissingBicep'] = $false
+    $state['BicepFails'] = $false
+    $state['MissingModule'] = ''
     $state['PreviewCount'] = 0
     $state['DeploymentState'] = 'Succeeded'
     $state['JoinSucceeded'] = $true
@@ -346,9 +350,23 @@ function az {
     }
     ConvertTo-Json -InputObject $result -Depth 20 -Compress
 }
+function Get-Command {
+    param($Name, $ErrorAction)
+    if ($Name -eq 'bicep' -and $state.MissingBicep) { return }
+    Microsoft.PowerShell.Core\Get-Command @PSBoundParameters
+}
+function Get-Module {
+    param($Name, [switch]$ListAvailable)
+    if ($Name -ne $state.MissingModule) { [pscustomobject]@{ Name = $Name } }
+}
 function bicep {
     $state.BicepBuilds++
+    $state['BicepArguments'] = @($args)
     Set-Variable -Name LASTEXITCODE -Value 0 -Scope 1 -WhatIf:$false -Confirm:$false
+    if ($state.BicepFails) {
+        Set-Variable -Name LASTEXITCODE -Value 1 -Scope 1 -WhatIf:$false -Confirm:$false
+        return
+    }
     '{"parameters":{"adminPassword":{"type":"secureString"}},"resources":[]}'
 }
 function Get-Credential { throw 'Unexpected credential prompt in isolated tests.' }
@@ -446,10 +464,39 @@ try {
     Invoke-Case 'Pre-provisioning readiness works before the sandbox RG exists' {
         $state.CliGroupMissing = $true
         & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes
+        Assert-True ($state.BicepBuilds -eq 1 -and $state.Writes.Count -eq 0 -and
+            $state.BicepArguments[0] -eq 'build' -and
+            $state.BicepArguments[1] -eq (Join-Path $root '00-readiness\..\03a-bicep-automation\main.bicep') -and
+            $state.BicepArguments -contains '--stdout' -and
+            $state.BicepArguments -contains '--no-restore') 'Readiness did not compile the workshop template without deploying.'
         Assert-True (@($state.AzCalls | Where-Object { $_[0] -eq 'extension' }).Count -eq 2) 'Extension checks were skipped.'
         Assert-True (@($state.AzCalls | Where-Object {
             $_[0] -notin 'cloud', 'account', 'extension'
         }).Count -eq 0) 'Pre-provisioning readiness queried a missing RG or workload.'
+    }
+    Invoke-Case 'Readiness reports the missing standalone Bicep CLI' {
+        $state.MissingBicep = $true
+        Assert-Throws { & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes } 'Standalone Bicep CLI missing'
+        Assert-True ($state.BicepBuilds -eq 0 -and $state.AzCalls.Count -eq 0) 'Missing compiler allowed further probes.'
+    }
+    Invoke-Case 'Readiness fails when the workshop Bicep template cannot compile' {
+        $state.BicepFails = $true
+        Assert-Throws { & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes } 'template did not compile'
+        Assert-True ($state.AzCalls.Count -eq 0 -and $state.Writes.Count -eq 0) 'Failed compilation allowed remote probes or deployment.'
+    }
+    foreach ($module in 'Az.Accounts', 'Az.Resources') {
+        Invoke-Case "LocalBox readiness reports missing module: $module" {
+            $state.MissingModule = $module
+            Assert-Throws { & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes } "Missing $module"
+        }
+    }
+    Invoke-Case 'Disconnected readiness does not require public-wrapper Az modules' {
+        Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'").
+            Replace("CloudName = 'AzureCloud'", "CloudName = 'local-appliance'").
+            Replace('https://management.azure.com/', 'https://arm.lab.example/'))
+        $state.MissingModule = 'Az.Accounts'
+        & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes
+        Assert-True ($state.BicepBuilds -eq 1 -and $state.Writes.Count -eq 0) 'Disconnected readiness skipped compilation or deployed.'
     }
     Invoke-Case 'Pre-provisioning readiness still rejects the wrong CLI target' {
         $state.CliMode = 'WrongSubscription'
@@ -667,6 +714,21 @@ try {
         & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin
         Assert-True (($state.Writes -join ',') -eq 'BicepDeploy:rg-azldemo-test') 'Wrong Bicep deployment scope.'
         Assert-True ($state.DeploymentParameters.dnsServers[0] -eq '192.168.1.254') 'AD DNS was not passed to the template.'
+    }
+    Invoke-Case 'Bicep preview and deploy use the Azure Local region independently of the RG region' {
+        Set-Content $configPath -Value ($template -replace
+            "(?m)^    Location = 'westeurope'", "    Location = 'swedencentral'")
+        foreach ($action in 'Preview', 'Deploy') {
+            & $bicepDeploy -ConfigPath $configPath -Action $action -LocalAdminCredential $localAdmin
+            Assert-True ($state.DeploymentParameters.location -eq 'westeurope') 'Bicep used the RG location rather than the Azure Local region.'
+        }
+    }
+    foreach ($location in @('', "        Location = ''")) {
+        Invoke-Case 'Bicep requires an explicit nonempty Azure Local region' {
+            Set-Content $configPath -Value ($template.Replace("        Location = 'westeurope'", $location))
+            Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } 'Set BicepVM.Location'
+            Assert-True ($state.BicepBuilds -eq 0 -and $state.Writes.Count -eq 0) 'Missing Azure Local region reached deployment.'
+        }
     }
     Invoke-Case 'Bicep failed ARM provisioning never reports success' {
         $state.DeploymentState = 'Failed'

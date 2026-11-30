@@ -37,6 +37,7 @@ The outer Azure VM, billing and remote access also remain cloud dependencies.
 | AKS provisioning and node pools | `az aksarc` against the management plane | `az aksarc` against the installed local control plane |
 | Guest AD join | Guest OS operation using runtime credentials | Guest OS operation reaching local AD/DNS |
 | Container application | `kubectl` to the AKS API using local image content | Same application/data-plane boundary; not cluster provisioning |
+| Update management | Azure Update Manager: Azure Local solution update inventory/history and guest patching comparison, explicitly online | Release-supported local solution/appliance update workflows and local guest update sources; not public Azure Update Manager |
 
 Current documented disconnected identity integration uses **AD FS authentication
 and AD groups**. Entra RBAC remains an explicitly online comparison. Management
@@ -48,22 +49,25 @@ must not be promised.
 | Folder / use case | Minutes | Outcome |
 | --- | ---: | --- |
 | [00 - Readiness and management endpoints](00-readiness/README.md) | 20 | Identify which portal/control plane is actually present |
-| [01 - Portal and landing zones](01-portal-and-landing-zones/README.md) | 25 | Explain subscriptions, RGs and governance |
+| [01 - Portal and landing zones](01-portal-and-landing-zones/README.md) | 20 | Explain subscriptions, RGs and governance |
 | [02 - Entra-backed Azure RBAC](02-entra-rbac/README.md) | 25 | Private-browser no-access baseline, then PIM Reader/Contributor activation |
 | [03 - Azure Local VM lifecycle](03-local-vm-lifecycle/README.md) | 30 | Create through the portal; inspect/start/stop via management APIs |
 | [03a - Bicep and AD automation](03a-bicep-automation/README.md) | 30 | Explain/rehearse the same VM's IaC creation and guest domain join |
-| [04 - Azure Local networking / SDN](04-local-networking/README.md) | 25 | Inspect managed NIC/logical-network resources, not host switches |
+| [04 - Azure Local networking / SDN](04-local-networking/README.md) | 20 | Inspect managed NIC/logical-network resources, not host switches |
 | Break | 10 | |
-| [05 - AKS infrastructure and application](05-local-kubernetes/README.md) | 40 | Create/inspect AKS, scale a managed node pool, then deploy an application |
+| [05 - AKS infrastructure and application](05-local-kubernetes/README.md) | 35 | Create/inspect AKS, scale a managed node pool, then deploy an application |
+| [05a - Azure Update Manager](05a-update-manager/README.md) | 20 | Inspect Azure Local solution updates; distinguish guest patching and disconnected maintenance |
 | [06 - Scoped cleanup](06-scoped-cleanup/README.md) | 20 | Delete disposable managed resources, preserving shared infrastructure |
-| Discussion / buffer | 15 | Map the demonstrated model to the customer's disconnected deployment |
+| Discussion / buffer | 10 | Map the demonstrated model to the customer's disconnected deployment |
 | **Total** | **240** | **4 hours** |
 
-For 3 hours: readiness 15, portal 15, RBAC 15, VM 20, Bicep/AD 25, networking 15,
-break 10, AKS 35, cleanup 15, discussion 15 = 180 minutes.
+For 3 hours: readiness 15, portal 15, RBAC 15, VM 15, Bicep/AD 25, networking 15,
+break 10, AKS 35, Update Manager 10, cleanup 15, discussion 10 = 180 minutes.
 Prestage VM/AKS creation for the short version; show the API request and existing
 deployment evidence rather than waiting for all first boots live. The portal and
 Bicep walkthroughs are alternative creation paths for **one** VM, not two guests.
+Use read-only inventory/history and prestaged screenshots for Update Manager;
+do not start a platform upgrade or wait for guest patch installation live.
 
 ## Start here
 

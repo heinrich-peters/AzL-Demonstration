@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 [CmdletBinding()]
 param(
     [string]$ConfigPath = (Join-Path $PSScriptRoot '..\Workshop.local.psd1'),
@@ -6,6 +7,23 @@ param(
 )
 . (Join-Path $PSScriptRoot '..\shared\Common.ps1')
 $config = Read-WorkshopConfig $ConfigPath
+if (-not (Get-Command bicep -ErrorAction SilentlyContinue)) {
+    throw 'Standalone Bicep CLI missing from PATH. Install with winget install --id Microsoft.Bicep --exact, then open a new PowerShell 7 session.'
+}
+$PSNativeCommandUseErrorActionPreference = $false
+& bicep build (Join-Path $PSScriptRoot '..\03a-bicep-automation\main.bicep') --stdout --no-restore | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    throw 'Bicep prerequisite check failed: the workshop template did not compile. Review compiler errors and prepare a working standalone Bicep CLI.'
+}
+Write-Host 'PASS: Bicep CLI compiled the workshop template locally; no deployment was performed.'
+if ($config.ControlPlane.Mode -eq 'LocalBoxConnected') {
+    foreach ($module in 'Az.Accounts', 'Az.Resources') {
+        if (-not (Get-Module -ListAvailable -Name $module)) {
+            throw "Missing $module. In PowerShell 7, run Install-Module $module -Scope CurrentUser -Repository PSGallery."
+        }
+        Write-Host "PASS: $module is installed for the LocalBox Bicep deployment wrapper."
+    }
+}
 $cp = Assert-WorkshopControlPlane $config
 if (-not $SkipVM -or -not $SkipKubernetes) {
     $null = Assert-WorkshopControlPlaneSandbox $config

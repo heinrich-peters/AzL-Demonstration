@@ -1,0 +1,59 @@
+# 04 - Azure Local logical networks, NICs and SDN (25 minutes)
+
+## Management view (5 minutes)
+
+Show Azure Local networking **resources**, not Hyper-V switch administration:
+
+```text
+Azure Local VM resource -> Azure Local NIC resource -> logical network
+  -> configured address pool / DNS / gateway / VLAN or supported SDN topology
+  -> guest application
+```
+
+The outer Azure VNet/NSG hosts the LocalBox simulation. It is not the nested
+Azure Local logical network or SDN tenant network. In production disconnected
+operations these resources are managed through the local ARM resource providers.
+
+## Inspect through the control plane (10 minutes)
+
+```powershell
+.\04-local-networking\Show-AzureLocalNetwork.ps1
+.\04-local-networking\Test-LocalWorkload.ps1 -ProbeHttp
+```
+
+The script reads the same managed VM's NIC references, resolves NIC resources
+and displays the configured logical network through ARM. Trace the actual IDs,
+address allocation, DNS, gateway and subnet in the output and portal.
+No host remoting, `Get-VMSwitch`, `Get-NetAdapter`, VLAN changes or infrastructure
+reconfiguration is needed. The HTTP probe is a **guest application test**, not
+an alternative management plane.
+
+Disconnected portal limitations are release-specific: current documentation
+requires NIC creation through CLI, and logical-network blades may not fully
+load. Use the local API/CLI rather than promising every public portal blade.
+Shared networks were prepared before the workshop; this demo only reads them.
+
+## Prepared SDN walkthrough (5 minutes)
+
+If a tenant SDN topology is already configured and supported for the demonstrated
+release, show its managed virtual network/subnet and existing policy through the
+supported Azure Local management experience. Contrast network traffic policy
+with Azure RBAC management authorization.
+
+Enabling SDN infrastructure alone does not demonstrate tenant isolation or prove
+every VM NIC uses an overlay. If no tenant network is configured, keep this part
+architectural. Do not improvise Network Controller, gateway, switch or ACL changes.
+
+## Acceptance / reset (5 minutes)
+
+The managed NIC references the intended logical network and the guest application
+is reachable on its configured local port. An explicit probe failure means inspect
+the VM state, guest service/firewall, assigned IP/DNS, routing and managed-network
+configuration. ICMP alone is not application health.
+
+No changes are made here. For an outage comparison, stop/start only the managed
+demo VM through section 03's control-plane action. Never stop AD/router/SDN/AKS
+system VMs or rewire a host NIC as part of this workshop.
+
+Screenshots: NIC and logical-network ARM IDs, address/DNS settings, prepared SDN
+topology, and a diagram separating LocalBox's outer Azure hosting network.

@@ -1,0 +1,753 @@
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+. (Join-Path $root 'shared\Common.ps1')
+$temporary = Join-Path ([IO.Path]::GetTempPath()) "azldemo-tests-$([guid]::NewGuid().ToString('N'))"
+$null = New-Item -ItemType Directory -Path $temporary
+$configPath = Join-Path $temporary 'Workshop.test.psd1'
+$kubePath = Join-Path $temporary 'test.kubeconfig'
+Set-Content -LiteralPath $kubePath -Value '# Dummy file; every kubectl call is mocked.'
+$template = @'
+@{
+    TenantId = '11111111-1111-1111-1111-111111111111'
+    SubscriptionId = '22222222-2222-2222-2222-222222222222'
+    DemoResourceGroup = 'rg-azldemo-test'
+    LocalBoxResourceGroup = 'rg-localbox-KEEP'
+    Location = 'westeurope'
+    ReaderGroupObjectId = '33333333-3333-3333-3333-333333333333'
+    ContributorGroupObjectId = '44444444-4444-4444-4444-444444444444'
+    ControlPlane = @{
+        Mode = 'LocalBoxConnected'
+        CloudName = 'AzureCloud'
+        ResourceManagerEndpoint = 'https://management.azure.com/'
+        TenantId = '11111111-1111-1111-1111-111111111111'
+        SubscriptionId = '22222222-2222-2222-2222-222222222222'
+        ResourceGroup = 'rg-azldemo-test'
+        GracefulStopSupported = $true
+    }
+    BicepVM = @{
+        Name = 'azldemo-bicep'
+        ComputerName = 'azlbicep01'
+        AdminUsername = 'workshopadmin'
+        CustomLocationId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.ExtendedLocation/customLocations/test'
+        ImageId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.AzureStackHCI/galleryImages/windows'
+        LogicalNetworkId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.AzureStackHCI/logicalNetworks/test'
+        StoragePathId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.AzureStackHCI/storageContainers/test'
+        DnsServers = @('192.168.1.254')
+    }
+    DomainJoin = @{
+        DomainName = 'lab.example'
+        OUPath = 'OU=Workshop,DC=lab,DC=example'
+        Username = 'LAB\joiner'
+        GuestConnectionUri = 'https://azlbicep01.lab.example:5986/wsman'
+    }
+    AKS = @{
+        Name = 'azldemo-aks'
+        CustomLocationId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.ExtendedLocation/customLocations/test'
+        LogicalNetworkId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.AzureStackHCI/logicalNetworks/test'
+        Location = 'westeurope'
+        KubernetesVersion = '1.33.4'
+        SshPublicKeyPath = '__KUBE_PATH__'
+        NodeCount = 1
+        NodePoolName = 'nodepool1'
+        EntraAdminGroupObjectId = '33333333-3333-3333-3333-333333333333'
+    }
+    KubeContext = 'local-workload'
+    KubeconfigPath = '__KUBE_PATH__'
+    LocalRegistry = 'registry.lab.example:5000'
+    ContainerImage = 'registry.lab.example:5000/azldemo/web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+}
+'@
+$template = $template.Replace('__KUBE_PATH__', $kubePath.Replace("'", "''"))
+$state = @{}
+$results = [Collections.Generic.List[object]]::new()
+$localAdmin = [pscredential]::new('workshopadmin', [securestring]::new())
+$domainJoiner = [pscredential]::new('LAB\joiner', [securestring]::new())
+
+function Assert-True {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) { throw $Message }
+}
+function Assert-Throws {
+    param([scriptblock]$Body, [string]$Contains)
+    $caught = $null
+    try { & $Body | Out-Null } catch { $caught = $_ }
+    if (-not $caught) { throw "Expected an exception containing '$Contains'." }
+    if (-not $caught.ToString().Contains($Contains)) { throw "Unexpected exception: $caught" }
+}
+function Invoke-Case {
+    param([string]$Name, [scriptblock]$Body)
+    $state.Clear()
+    $state['Writes'] = [Collections.Generic.List[string]]::new()
+    $state['Calls'] = [Collections.Generic.List[object]]::new()
+    $state['InputText'] = ''
+    $state['Deleted'] = $false
+    $state['CloudMode'] = 'Correct'
+    $state['TagMode'] = 'Allow'
+    $state['Locks'] = @()
+    $state['Namespace'] = '{"metadata":{"labels":{"workshop":"AzureLocalDisconnectedDemo"}}}'
+    $state['KubeFail'] = $false
+    $state['Server'] = 'https://10.10.0.10:6443'
+    $state['ExternalAuth'] = $false
+    $state['Replicas'] = 1
+    $state['Available'] = 1
+    $state['AzCalls'] = [Collections.Generic.List[object]]::new()
+    $state['CliMode'] = 'Correct'
+    $state['PowerState'] = 'Running'
+    $state['PowerStuck'] = $false
+    $state['ManagedTags'] = $true
+    $state['AKSExists'] = $false
+    $state['AKSDeleteStuck'] = $false
+    $state['AKSState'] = 'Succeeded'
+    $state['PoolReady'] = 2
+    $state['PoolCount'] = 2
+    $state['SessionClosed'] = $false
+    $state['BicepBuilds'] = 0
+    $state['PreviewCount'] = 0
+    $state['DeploymentState'] = 'Succeeded'
+    $state['JoinSucceeded'] = $true
+    $state['RebootExitCode'] = 0
+    $state['SecureChannel'] = $true
+    $state['ADComputerDn'] = 'CN=azlbicep01,OU=Workshop,DC=lab,DC=example'
+    $state['Guest'] = [pscustomobject]@{
+        Name = 'azlbicep01'; Domain = 'WORKGROUP'; PartOfDomain = $false; DomainRole = 0
+    }
+    Set-Content -LiteralPath $configPath -Value $template
+    try {
+        & $Body | Out-Null
+        $results.Add([pscustomobject]@{ Test = $Name; Result = 'PASS' })
+    }
+    catch {
+        $results.Add([pscustomobject]@{ Test = $Name; Result = "FAIL: $_" })
+    }
+}
+
+# All external calls below are in-process fakes; no credentials or lab access.
+function Get-AzContext {
+    if ($state.CloudMode -eq 'Missing') { return $null }
+    [pscustomobject]@{
+        Environment = @{ Name = $(if ($state.CloudMode -eq 'WrongEnvironment') { 'AzureChinaCloud' } else { 'AzureCloud' }) }
+        Tenant = @{ Id = $(if ($state.CloudMode -eq 'WrongTenant') { '99999999-9999-9999-9999-999999999999' } else { '11111111-1111-1111-1111-111111111111' }) }
+        Subscription = @{ Id = $(if ($state.CloudMode -eq 'WrongSubscription') { '99999999-9999-9999-9999-999999999999' } else { '22222222-2222-2222-2222-222222222222' }) }
+        Account = @{ Id = 'mock-presenter' }
+    }
+}
+function Get-AzResourceGroup {
+    param($Name, $ErrorAction)
+    if ($state.Deleted -or $state.CloudMode -eq 'NoGroup') { return }
+    $c = Import-PowerShellDataFile -LiteralPath $configPath
+    [pscustomobject]@{
+        ResourceId = "/subscriptions/$($c.SubscriptionId)/resourceGroups/$($c.DemoResourceGroup)"
+        ResourceGroupName = $c.DemoResourceGroup
+        Tags = $(if ($state.CloudMode -eq 'Untagged') { @{} } else {
+            @{ Workshop = 'AzureLocalDisconnectedDemo'; Purpose = 'Disposable' }
+        })
+    }
+}
+function Get-AzResource {
+    param($ResourceGroupName, $ErrorAction)
+    if ($state.CloudMode -eq 'Collision') {
+        [pscustomobject]@{ Name = 'azldemo-bicep'; Tags = @{} }
+        return
+    }
+    [pscustomobject]@{ Name = 'azldemo-empty'; ResourceType = 'Microsoft.Storage/storageAccounts'; ResourceId = 'mock-resource-id' }
+}
+function Get-AzResourceLock {
+    param($Scope, [switch]$AtScope, $ErrorAction)
+    $state.Locks
+}
+function Remove-AzResourceGroup {
+    param($Id, [switch]$Force, $ErrorAction)
+    $state.Writes.Add("Delete:$Id")
+    $state.Deleted = $state.CloudMode -ne 'DeletionStillListed'
+    $true
+}
+function Update-AzTag {
+    param($ResourceId, $Operation, $Tag, $ErrorAction)
+    if ($state.TagMode -eq 'Deny') { throw 'AuthorizationFailed: test denied' }
+    if ($state.TagMode -eq 'DetailsOnly') {
+        $record = [Management.Automation.ErrorRecord]::new(
+            [InvalidOperationException]::new('Forbidden'), 'Forbidden',
+            [Management.Automation.ErrorCategory]::PermissionDenied, $ResourceId)
+        $record.ErrorDetails = [Management.Automation.ErrorDetails]::new('{"error":{"code":"AuthorizationFailed"}}')
+        throw $record
+    }
+    if ($state.TagMode -eq 'Policy') { throw 'RequestDisallowedByPolicy: not an RBAC denial' }
+    $state.Writes.Add('Tag')
+}
+function Get-AzRoleAssignment {
+    param($ObjectId, $RoleDefinitionName, $Scope, $ErrorAction)
+    if ($state.CloudMode -eq 'Assigned') { [pscustomobject]@{ Scope = $Scope } }
+}
+function New-AzRoleAssignment {
+    param($ObjectId, $RoleDefinitionName, $Scope, $ObjectType, $ErrorAction)
+    Assert-True ($ObjectType -eq 'Group') 'Expected a group principal.'
+    $state.Writes.Add("Role:$RoleDefinitionName")
+}
+function New-AzResourceGroup {
+    param($Name, $Location, $Tag, $ErrorAction)
+    $state.Writes.Add("NewRG:$Name")
+}
+function New-AzResource {
+    param($ResourceGroupName, $ResourceType, $ApiVersion, $ResourceName, $Location, $Sku, $Kind, $Tag, $Properties, [switch]$Force, $ErrorAction)
+    Assert-True ($ResourceName.Length -le 24 -and $ResourceName -cmatch '^[a-z0-9]+$') 'Invalid storage account name.'
+    Assert-True ($Properties.publicNetworkAccess -eq 'Disabled') 'Sandbox storage must not expose public access.'
+    $state.Writes.Add("Storage:$ResourceName")
+}
+function kubectl {
+    $arguments = @($args)
+    $state.Calls.Add($arguments)
+    $state.InputText += ($input | Out-String)
+    Assert-True ($arguments[0] -eq '--kubeconfig' -and $arguments[1] -eq $kubePath -and
+        $arguments[2] -eq '--context' -and $arguments[3] -eq 'local-workload') 'Missing explicit Kubernetes target.'
+    Set-Variable -Name LASTEXITCODE -Value 0 -Scope 1 -WhatIf:$false -Confirm:$false
+    if ($state.KubeFail) {
+        Set-Variable -Name LASTEXITCODE -Value 7 -Scope 1 -WhatIf:$false -Confirm:$false
+        'simulated kubectl failure'
+        return
+    }
+    $tail = ($arguments | Select-Object -Skip 4) -join ' '
+    if ($tail -eq 'config view --minify -o json') {
+        $user = @{ 'client-certificate-data' = 'DUMMY' }
+        if ($state.ExternalAuth) { $user['exec'] = @{ command = 'kubelogin' } }
+        @{
+            clusters = @(@{ cluster = @{ server = $state.Server } })
+            users = @(@{ user = $user })
+        } | ConvertTo-Json -Depth 10 -Compress
+    }
+    elseif ($tail -like 'get namespace *') { $state.Namespace }
+    elseif ($tail -like '*get deployment/web -o json') {
+        @{
+            spec = @{
+                replicas = $state.Replicas
+                template = @{ spec = @{ containers = @(@{
+                    image = 'registry.lab.example:5000/azldemo/web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+                }) } }
+            }
+            status = @{ availableReplicas = $state.Available }
+        } | ConvertTo-Json -Depth 15 -Compress
+    }
+    else { 'mock kubectl OK' }
+}
+function Invoke-Command {
+    param($Session, [scriptblock]$ScriptBlock, [object[]]$ArgumentList, $ErrorAction)
+    Assert-True ($Session -eq 'mock-guest-session') 'Guest operation must use the guest HTTPS session.'
+    & $ScriptBlock @ArgumentList
+}
+function New-PSSession {
+    param($ConnectionUri, $Credential, $Authentication, $ErrorAction)
+    Assert-True ($ConnectionUri.AbsoluteUri -eq 'https://azlbicep01.lab.example:5986/wsman' -and
+        $Credential.UserName -eq 'azlbicep01\workshopadmin') 'Guest must use HTTPS and an explicitly local guest account.'
+    'mock-guest-session'
+}
+function Remove-PSSession {
+    param($Session, $ErrorAction)
+    $state.SessionClosed = $true
+}
+function az {
+    $arguments = @($args)
+    $state.AzCalls.Add($arguments)
+    Assert-True ($env:AZURE_EXTENSION_USE_DYNAMIC_INSTALL -eq 'no') 'CLI must not dynamically install extensions.'
+    Set-Variable -Name LASTEXITCODE -Value 0 -Scope 1 -WhatIf:$false -Confirm:$false
+    if ($state.CliMode -eq 'Failure') {
+        Set-Variable -Name LASTEXITCODE -Value 9 -Scope 1 -WhatIf:$false -Confirm:$false
+        'simulated ARM connectivity failure'
+        return
+    }
+    $c = Import-PowerShellDataFile -LiteralPath $configPath
+    $cp = $c.ControlPlane
+    $route = ($arguments | Select-Object -First 3) -join ' '
+    $idIndex = [array]::IndexOf($arguments, '--ids')
+    $id = if ($idIndex -ge 0) { $arguments[$idIndex + 1] } else { '' }
+    $result = switch -Wildcard ($route) {
+        'cloud show *' {
+            @{
+                name = $(if ($state.CliMode -eq 'WrongCloud') { 'unexpected-cloud' } else { $cp.CloudName })
+                endpoints = @{ resourceManager = $(if ($state.CliMode -eq 'WrongEndpoint') { 'https://other.example/' } else { $cp.ResourceManagerEndpoint }) }
+            }
+        }
+        'account show *' {
+            @{
+                id = $(if ($state.CliMode -eq 'WrongSubscription') { '99999999-9999-9999-9999-999999999999' } else { $cp.SubscriptionId })
+                tenantId = $(if ($state.CliMode -eq 'WrongTenant') { '99999999-9999-9999-9999-999999999999' } else { $cp.TenantId })
+                environmentName = $cp.CloudName
+            }
+        }
+        'group show *' {
+            @{
+                id = "/subscriptions/$($cp.SubscriptionId)/resourceGroups/$($cp.ResourceGroup)"
+                tags = @{ Workshop = 'AzureLocalDisconnectedDemo'; Purpose = 'Disposable' }
+            }
+        }
+        'resource list *' {
+            if ($state.AKSExists) { @(@{ name = $c.AKS.Name }) } else { @() }
+        }
+        'resource show *' {
+            if ($id.EndsWith('/virtualMachineInstances/default')) {
+                @{
+                    id = $id
+                    properties = @{
+                        status = @{ powerState = $state.PowerState }
+                        provisioningState = 'Succeeded'
+                        networkProfile = @{ networkInterfaces = @() }
+                    }
+                }
+            }
+            else {
+                $useCase = if ($id.Contains('/connectedClusters/')) { 'AKS' } else { 'BicepVM' }
+                @{
+                    id = $id; kind = 'HCI'
+                    tags = $(if ($state.ManagedTags) {
+                        @{ Workshop = 'AzureLocalDisconnectedDemo'; Purpose = 'Disposable'; UseCase = $useCase }
+                    } else { @{} })
+                }
+            }
+        }
+        'stack-hci-vm start *' {
+            $state.Writes.Add('ManagedVM:Start')
+            if (-not $state.PowerStuck) { $state.PowerState = 'Running' }
+            @{}
+        }
+        'stack-hci-vm stop *' {
+            $state.Writes.Add('ManagedVM:Stop')
+            if (-not $state.PowerStuck) { $state.PowerState = 'Stopped' }
+            @{}
+        }
+        'stack-hci-vm restart *' { $state.Writes.Add('ManagedVM:Restart'); @{} }
+        'aksarc create *' { $state.Writes.Add('ManagedAKS:Create'); @{ provisioningState = $state.AKSState } }
+        'aksarc show *' { @{ provisioningState = $state.AKSState } }
+        'aksarc delete *' {
+            $state.Writes.Add('ManagedAKS:Delete')
+            $state.AKSExists = $state.AKSDeleteStuck
+            @{}
+        }
+        'aksarc list *' { if ($state.AKSExists) { @(@{ name = $c.AKS.Name }) } else { @() } }
+        'aksarc nodepool scale' { $state.Writes.Add('ManagedAKS:Scale'); @{} }
+        'aksarc nodepool show' {
+            @{
+                count = $state.PoolCount; provisioningState = 'Succeeded'
+                status = @{ readyReplicas = @(@{ count = $state.PoolReady }) }
+            }
+        }
+        'aksarc nodepool list' { @(@{ name = 'nodepool1' }) }
+        default { throw "Unexpected Azure CLI route: $route" }
+    }
+    ConvertTo-Json -InputObject $result -Depth 20 -Compress
+}
+function bicep {
+    $state.BicepBuilds++
+    Set-Variable -Name LASTEXITCODE -Value 0 -Scope 1 -WhatIf:$false -Confirm:$false
+    '{"parameters":{"adminPassword":{"type":"secureString"}},"resources":[]}'
+}
+function Get-Credential { throw 'Unexpected credential prompt in isolated tests.' }
+function Get-AzResourceGroupDeploymentWhatIfResult {
+    param($ResourceGroupName, $Name, $TemplateObject, $TemplateParameterObject, $Mode, $ErrorAction)
+    $state.PreviewCount++
+    $state['DeploymentParameters'] = $TemplateParameterObject
+    Assert-True ($Mode -eq 'Incremental') 'ARM preview used unsafe deployment mode.'
+}
+function New-AzResourceGroupDeployment {
+    param($ResourceGroupName, $Name, $TemplateObject, $TemplateParameterObject, $Mode, $ErrorAction)
+    Assert-True ($Mode -eq 'Incremental') 'ARM deployment must not delete unrelated RG resources.'
+    $state['DeploymentParameters'] = $TemplateParameterObject
+    $state.Writes.Add("BicepDeploy:$ResourceGroupName")
+    [pscustomobject]@{ ProvisioningState = $state.DeploymentState; Outputs = @{} }
+}
+function Get-ADOrganizationalUnit {
+    param($Identity, $Server, $Credential, $ErrorAction)
+    Assert-True ($Identity -eq 'OU=Workshop,DC=lab,DC=example' -and $Server -eq 'lab.example') 'Wrong OU/domain lookup.'
+    [pscustomobject]@{ DistinguishedName = $Identity }
+}
+function Get-ADComputer {
+    param($Identity, $Server, $Credential, $ErrorAction)
+    Assert-True ($Identity -eq 'azlbicep01' -and $Server -eq 'lab.example') 'Wrong AD computer lookup.'
+    [pscustomobject]@{ DistinguishedName = $state.ADComputerDn }
+}
+function Get-CimInstance {
+    param($ClassName, $ErrorAction)
+    Assert-True ($ClassName -eq 'Win32_ComputerSystem') 'Unexpected guest CIM query.'
+    $state.Guest
+}
+function Test-ComputerSecureChannel {
+    param($ErrorAction)
+    $state.SecureChannel
+}
+function Add-Computer {
+    param($DomainName, $OUPath, $Credential, [switch]$PassThru, $ErrorAction)
+    Assert-True ($DomainName -eq 'lab.example' -and $OUPath -eq 'OU=Workshop,DC=lab,DC=example' -and
+        $Credential.UserName -eq 'LAB\joiner') 'AD join did not receive configured domain, OU and joiner.'
+    $state.Writes.Add('JoinAD')
+    [pscustomobject]@{ HasSucceeded = $state.JoinSucceeded }
+}
+function Start-Process {
+    param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, [switch]$NoNewWindow, $ErrorAction)
+    Assert-True ($FilePath.EndsWith('\System32\shutdown.exe') -and
+        $ArgumentList.Contains('/r /t 15')) 'Unexpected guest restart command.'
+    $state.Writes.Add('ScheduleGuestReboot')
+    [pscustomobject]@{ ExitCode = $state.RebootExitCode }
+}
+
+$cleanup = Join-Path $root '06-scoped-cleanup\Remove-WorkshopResourceGroup.ps1'
+$access = Join-Path $root '02-entra-rbac\Test-WorkshopAccess.ps1'
+$rbac = Join-Path $root '02-entra-rbac\Set-WorkshopRbac.ps1'
+$create = Join-Path $root '01-portal-and-landing-zones\New-GovernanceSandbox.ps1'
+$kubernetes = Join-Path $root '05-local-kubernetes\Invoke-KubernetesDemo.ps1'
+$vmAction = Join-Path $root '03-local-vm-lifecycle\Invoke-AzureLocalVMAction.ps1'
+$aksAction = Join-Path $root '05-local-kubernetes\Invoke-AzureLocalAKS.ps1'
+$bicepDeploy = Join-Path $root '03a-bicep-automation\Deploy-BicepVM.ps1'
+$adJoin = Join-Path $root '03a-bicep-automation\Join-BicepVMDomain.ps1'
+
+try {
+    Invoke-Case 'All PowerShell files parse' {
+        foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File |
+            Where-Object Extension -In '.ps1', '.psd1') {
+            $tokens = $null
+            $errors = $null
+            $null = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -gt 0) { throw "$($file.FullName): $($errors.Message -join '; ')" }
+        }
+        $null = Import-PowerShellDataFile -LiteralPath (Join-Path $root 'Workshop.example.psd1')
+    }
+    Invoke-Case 'Workshop automation never provisions/manages native Hyper-V or legacy host Kubernetes' {
+        $forbidden = @(
+            'New-VM', 'Get-VM', 'Start-VM', 'Stop-VM', 'Remove-VM', 'Set-VM',
+            'Get-VMSwitch', 'Get-VMNetworkAdapter', 'Set-AksHciCluster', 'New-AksHciCluster'
+        )
+        foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -Filter *.ps1 -File |
+            Where-Object DirectoryName -NE $PSScriptRoot) {
+            $tokens = $null
+            $errors = $null
+            $ast = [Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            $commands = $ast.FindAll({
+                param($node)
+                $node -is [Management.Automation.Language.CommandAst]
+            }, $true)
+            foreach ($command in $commands) {
+                Assert-True ($command.GetCommandName() -notin $forbidden) "Native host provisioning/management in $($file.FullName)."
+            }
+        }
+    }
+    Invoke-Case 'Missing configuration is explicit' {
+        Assert-Throws { Read-WorkshopConfig (Join-Path $temporary 'missing.psd1') } 'Missing configuration'
+    }
+    Invoke-Case 'RG cleanup WhatIf never writes' {
+        & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -WhatIf
+        Assert-True ($state.Writes.Count -eq 0) 'WhatIf performed a write.'
+    }
+    Invoke-Case 'RG cleanup deletes exact ID and verifies absence' {
+        & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false
+        Assert-True ($state.Deleted -and $state.Writes.Count -eq 1) 'Expected exactly one RG deletion.'
+        Assert-True ($state.Writes[0] -eq 'Delete:/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-azldemo-test') 'Wrong deletion scope.'
+    }
+    foreach ($mode in 'Missing', 'WrongEnvironment', 'WrongSubscription', 'WrongTenant') {
+        Invoke-Case "RG cleanup rejects context: $mode" {
+            $state.CloudMode = $mode
+            Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false } 'Wrong/missing public Azure context'
+            Assert-True ($state.Writes.Count -eq 0) 'Invalid context reached deletion.'
+        }
+    }
+    Invoke-Case 'RG cleanup rejects untagged RG' {
+        $state.CloudMode = 'Untagged'
+        Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false } 'Sandbox ID/tags'
+        Assert-True ($state.Writes.Count -eq 0) 'Untagged group was deleted.'
+    }
+    Invoke-Case 'RG cleanup never claims success when group remains' {
+        $state.CloudMode = 'DeletionStillListed'
+        Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false } 'sandbox RG still exists'
+    }
+    Invoke-Case 'RG cleanup protects LocalBox even with valid prefix' {
+        Set-Content $configPath -Value ($template.Replace("'rg-localbox-KEEP'", "'rg-azldemo-test'"))
+        Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false } 'must not be the LocalBox RG'
+        Assert-True ($state.Writes.Count -eq 0) 'Protected LocalBox group was deleted.'
+    }
+    Invoke-Case 'RG cleanup rejects mismatched confirmation' {
+        Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'another-group' -Confirm:$false } 'confirmation name'
+        Assert-True ($state.Writes.Count -eq 0) 'Wrong confirmation reached deletion.'
+    }
+    Invoke-Case 'RG cleanup never removes locks' {
+        $state.Locks = @([pscustomobject]@{ Name = 'Keep'; LockId = 'mock-lock'; Properties = @{} })
+        Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false } 'Locks were found'
+        Assert-True ($state.Writes.Count -eq 0) 'Locked group reached deletion.'
+    }
+    Invoke-Case 'Sandbox creation refuses existing RG' {
+        Assert-Throws { & $create -ConfigPath $configPath -Confirm:$false } 'already exists'
+        Assert-True ($state.Writes.Count -eq 0) 'Existing group was adopted.'
+    }
+    Invoke-Case 'Sandbox creation creates RG and two private empty accounts' {
+        $state.CloudMode = 'NoGroup'
+        & $create -ConfigPath $configPath -Confirm:$false
+        Assert-True ($state.Writes.Count -eq 3) 'Expected one RG and two storage account creations.'
+    }
+    Invoke-Case 'RBAC creates only Reader and Contributor group roles' {
+        & $rbac -ConfigPath $configPath -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'Role:Reader,Role:Contributor') 'Unexpected role writes.'
+    }
+    Invoke-Case 'RBAC exact assignments are reused' {
+        $state.CloudMode = 'Assigned'
+        & $rbac -ConfigPath $configPath -Confirm:$false
+        Assert-True ($state.Writes.Count -eq 0) 'Existing roles were duplicated.'
+    }
+    Invoke-Case 'Reader passes only for explicit authorization denial' {
+        $state.TagMode = 'Deny'
+        & $access -ConfigPath $configPath -ExpectedRole Reader -Confirm:$false
+        Assert-True ($state.Writes.Count -eq 0) 'Reader changed tags.'
+    }
+    Invoke-Case 'Reader recognizes structured Azure authorization error details' {
+        $state.TagMode = 'DetailsOnly'
+        & $access -ConfigPath $configPath -ExpectedRole Reader -Confirm:$false
+        Assert-True ($state.Writes.Count -eq 0) 'Reader changed tags.'
+    }
+    Invoke-Case 'Reader with inherited write permissions fails the demo' {
+        Assert-Throws { & $access -ConfigPath $configPath -ExpectedRole Reader -Confirm:$false } 'Reader could write'
+    }
+    Invoke-Case 'Policy failure is not accepted as Reader RBAC proof' {
+        $state.TagMode = 'Policy'
+        Assert-Throws { & $access -ConfigPath $configPath -ExpectedRole Reader -Confirm:$false } 'RequestDisallowedByPolicy'
+    }
+    Invoke-Case 'Contributor can perform the harmless tag write' {
+        & $access -ConfigPath $configPath -ExpectedRole Contributor -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'Tag') 'Contributor tag test did not write.'
+    }
+    Invoke-Case 'Managed VM WhatIf performs no power operation' {
+        & $vmAction -ConfigPath $configPath -Action Start -WhatIf
+        Assert-True ($state.Writes.Count -eq 0) 'VM WhatIf changed power state.'
+    }
+    foreach ($mode in 'WrongCloud', 'WrongEndpoint', 'WrongSubscription', 'WrongTenant') {
+        Invoke-Case "Managed VM rejects CLI target: $mode" {
+            $state.CliMode = $mode
+            Assert-Throws { & $vmAction -ConfigPath $configPath -Action Start -Confirm:$false } 'Wrong CLI cloud'
+            Assert-True ($state.Writes.Count -eq 0) 'Wrong control-plane target reached a write.'
+        }
+    }
+    Invoke-Case 'Disconnected mode cannot silently target public Azure' {
+        Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'"))
+        Assert-Throws { & $vmAction -ConfigPath $configPath -Action Start -Confirm:$false } 'requires a registered local cloud'
+        Assert-True ($state.AzCalls.Count -eq 0) 'Invalid disconnected target was contacted.'
+    }
+    Invoke-Case 'Managed VM requires ownership tags before lifecycle writes' {
+        $state.ManagedTags = $false
+        Assert-Throws { & $vmAction -ConfigPath $configPath -Action Start -Confirm:$false } 'disposable-demo tags'
+        Assert-True ($state.Writes.Count -eq 0) 'Unknown managed VM was changed.'
+    }
+    Invoke-Case 'Managed VM invokes Azure Local lifecycle and verifies API state' {
+        & $vmAction -ConfigPath $configPath -Action Start -Confirm:$false
+        & $vmAction -ConfigPath $configPath -Action Stop -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'ManagedVM:Start,ManagedVM:Stop') 'VM lifecycle bypassed the management API.'
+        $writes = @($state.AzCalls | Where-Object { $_[0] -eq 'stack-hci-vm' })
+        Assert-True ($writes.Count -eq 2 -and $writes[0] -contains 'azldemo-bicep' -and
+            $writes[0] -contains 'rg-azldemo-test' -and $writes[0] -contains '22222222-2222-2222-2222-222222222222') 'Wrong VM API scope.'
+    }
+    Invoke-Case 'Managed VM rejects an unverified graceful-stop release' {
+        Set-Content $configPath -Value ($template.Replace('GracefulStopSupported = $true', 'GracefulStopSupported = $false'))
+        Assert-Throws { & $vmAction -ConfigPath $configPath -Action Stop -Confirm:$false } 'GracefulStopSupported'
+        Assert-True ($state.Writes.Count -eq 0) 'Unsupported Stop could force power-off.'
+    }
+    Invoke-Case 'Managed VM action is not successful until the requested state is reported' {
+        $state.PowerStuck = $true
+        Assert-Throws { & $vmAction -ConfigPath $configPath -Action Stop -VerificationAttempts 1 -Confirm:$false } 'did not report Stopped'
+    }
+    Invoke-Case 'Management connectivity failure does not fall back to host commands' {
+        $state.CliMode = 'Failure'
+        Assert-Throws { & $vmAction -ConfigPath $configPath -Action Start -Confirm:$false } 'Azure CLI failed (9)'
+        Assert-True ($state.Writes.Count -eq 0) 'Connectivity failure resulted in an infrastructure change.'
+    }
+    Invoke-Case 'Disconnected VM lifecycle uses only the explicitly selected local ARM endpoint' {
+        Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'").
+            Replace("CloudName = 'AzureCloud'", "CloudName = 'local-appliance'").
+            Replace('https://management.azure.com/', 'https://arm.lab.example/'))
+        & $vmAction -ConfigPath $configPath -Action Start -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'ManagedVM:Start') 'Local control-plane lifecycle did not execute.'
+    }
+    Invoke-Case 'Managed AKS Create WhatIf never provisions a cluster' {
+        & $aksAction -ConfigPath $configPath -Action Create -WhatIf
+        Assert-True ($state.Writes.Count -eq 0) 'AKS WhatIf provisioned infrastructure.'
+    }
+    Invoke-Case 'Managed AKS creation calls aksarc with local infrastructure references' {
+        & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'ManagedAKS:Create') 'AKS was not created through the resource provider.'
+        $calls = @($state.AzCalls | Where-Object { $_[0] -eq 'aksarc' -and $_[1] -eq 'create' })
+        Assert-True ($calls.Count -eq 1 -and $calls[0] -contains '--custom-location' -and
+            $calls[0] -contains '--vnet-ids' -and $calls[0] -contains '--aad-admin-group-object-ids') 'LocalBox AKS creation parameters incorrect.'
+    }
+    Invoke-Case 'Disconnected AKS creation does not send an Entra group' {
+        Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'").
+            Replace("CloudName = 'AzureCloud'", "CloudName = 'local-appliance'").
+            Replace('https://management.azure.com/', 'https://arm.lab.example/'))
+        & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false
+        $calls = @($state.AzCalls | Where-Object { $_[0] -eq 'aksarc' -and $_[1] -eq 'create' })
+        Assert-True ($calls.Count -eq 1 -and $calls[0] -notcontains '--aad-admin-group-object-ids') 'Disconnected create sent an Entra dependency.'
+    }
+    Invoke-Case 'Managed AKS creation refuses to adopt an existing cluster' {
+        $state.AKSExists = $true
+        Assert-Throws { & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false } 'already exists'
+        Assert-True ($state.Writes.Count -eq 0) 'Existing cluster was redeployed.'
+    }
+    Invoke-Case 'Managed AKS node scaling verifies requested and ready node counts' {
+        & $aksAction -ConfigPath $configPath -Action ScaleNodePool -NodeCount 2 -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'ManagedAKS:Scale') 'Node scaling did not use AKS resource provider.'
+    }
+    Invoke-Case 'Managed AKS node scaling fails when nodes are not ready' {
+        $state.PoolReady = 1
+        Assert-Throws { & $aksAction -ConfigPath $configPath -Action ScaleNodePool -NodeCount 2 -Confirm:$false } 'node-pool verification failed'
+    }
+    Invoke-Case 'Managed AKS rejects an unowned cluster before scaling' {
+        $state.ManagedTags = $false
+        Assert-Throws { & $aksAction -ConfigPath $configPath -Action ScaleNodePool -NodeCount 2 -Confirm:$false } 'disposable AKS tags'
+        Assert-True ($state.Writes.Count -eq 0) 'Unowned cluster was scaled.'
+    }
+    Invoke-Case 'Managed AKS does not accept a failed provisioning state' {
+        $state.AKSState = 'Failed'
+        Assert-Throws { & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false } 'not successfully provisioned'
+    }
+    Invoke-Case 'Managed AKS Remove WhatIf performs no delete' {
+        & $aksAction -ConfigPath $configPath -Action Remove -WhatIf
+        Assert-True ($state.Writes.Count -eq 0) 'AKS Remove WhatIf deleted infrastructure.'
+    }
+    Invoke-Case 'Managed AKS deletion uses the control plane and verifies absence' {
+        $state.AKSExists = $true
+        & $aksAction -ConfigPath $configPath -Action Remove -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'ManagedAKS:Delete' -and -not $state.AKSExists) 'AKS cleanup was not verified.'
+    }
+    Invoke-Case 'Managed AKS deletion fails if its resource is still listed' {
+        $state.AKSExists = $true
+        $state.AKSDeleteStuck = $true
+        Assert-Throws { & $aksAction -ConfigPath $configPath -Action Remove -Confirm:$false } 'still listed'
+    }
+    Invoke-Case 'Bicep WhatIf does not compile, prompt or deploy' {
+        & $bicepDeploy -ConfigPath $configPath -Action Deploy -WhatIf
+        Assert-True ($state.BicepBuilds -eq 0 -and $state.Writes.Count -eq 0) 'Bicep WhatIf performed work beyond preview.'
+    }
+    Invoke-Case 'Bicep rejects foreign resource name collisions' {
+        $state.CloudMode = 'Collision'
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } 'not owned'
+        Assert-True ($state.Writes.Count -eq 0) 'Foreign VM was adopted by Bicep.'
+    }
+    Invoke-Case 'Bicep ARM preview uses secure password without deploying or sending AD credentials' {
+        & $bicepDeploy -ConfigPath $configPath -Action Preview -LocalAdminCredential $localAdmin
+        Assert-True ($state.PreviewCount -eq 1 -and $state.Writes.Count -eq 0) 'ARM preview performed a deployment.'
+        Assert-True ($state.DeploymentParameters.adminPassword -is [securestring]) 'VM password was converted to plaintext.'
+        Assert-True ($state.DeploymentParameters.adminUsername -eq 'workshopadmin' -and
+            @($state.DeploymentParameters.Keys | Where-Object { $_ -match 'domain|join|oupath' }).Count -eq 0) 'AD data in ARM parameters.'
+    }
+    Invoke-Case 'Bicep deploy passes configured local assets and succeeds incrementally' {
+        & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin
+        Assert-True (($state.Writes -join ',') -eq 'BicepDeploy:rg-azldemo-test') 'Wrong Bicep deployment scope.'
+        Assert-True ($state.DeploymentParameters.dnsServers[0] -eq '192.168.1.254') 'AD DNS was not passed to the template.'
+    }
+    Invoke-Case 'Bicep failed ARM provisioning never reports success' {
+        $state.DeploymentState = 'Failed'
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } 'did not succeed'
+    }
+    Invoke-Case 'Bicep public wrapper refuses disconnected mode instead of redirecting' {
+        Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'"))
+        Assert-Throws { & $bicepDeploy -ConfigPath $configPath -Action Deploy -LocalAdminCredential $localAdmin } 'public-ARM stand-in only'
+        Assert-True ($state.Writes.Count -eq 0) 'Public wrapper wrote despite disconnected selection.'
+    }
+    Invoke-Case 'AD join WhatIf requires no credentials and performs no guest mutation' {
+        & $adJoin -ConfigPath $configPath -Action Join -WhatIf
+        Assert-True ($state.Writes.Count -eq 0) 'AD WhatIf changed the guest.'
+    }
+    Invoke-Case 'AD guest remoting refuses insecure HTTP rather than bypassing TLS' {
+        Set-Content $configPath -Value ($template.Replace('https://azlbicep01.lab.example:5986/wsman', 'http://azlbicep01.lab.example:5985/wsman'))
+        Assert-Throws { & $adJoin -ConfigPath $configPath -Action Join -Confirm:$false } 'expected guest HTTPS'
+        Assert-True ($state.Writes.Count -eq 0) 'Insecure guest endpoint was used.'
+    }
+    Invoke-Case 'AD join uses configured OU/account and schedules only a guest reboot without Azure' {
+        $state.CloudMode = 'Missing'
+        & $adJoin -ConfigPath $configPath -Action Join -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner -Confirm:$false
+        Assert-True (($state.Writes -join ',') -eq 'JoinAD,ScheduleGuestReboot') 'Join/reboot sequence did not match.'
+    }
+    Invoke-Case 'AD join refuses to act inside a domain controller' {
+        $state.Guest.DomainRole = 5
+        Assert-Throws { & $adJoin -ConfigPath $configPath -Action Join -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner -Confirm:$false } 'domain-controller role'
+        Assert-True ($state.Writes.Count -eq 0) 'AD join modified a domain controller.'
+    }
+    Invoke-Case 'AD failed join never schedules reboot' {
+        $state.JoinSucceeded = $false
+        Assert-Throws { & $adJoin -ConfigPath $configPath -Action Join -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner -Confirm:$false } 'did not report success'
+        Assert-True (-not $state.Writes.Contains('ScheduleGuestReboot')) 'Failed AD join rebooted the guest.'
+    }
+    Invoke-Case 'AD verify requires real domain membership, not only an accepted join' {
+        Assert-Throws { & $adJoin -ConfigPath $configPath -Action Verify -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner } 'not domain joined'
+        Assert-True ($state.Writes.Count -eq 0) 'AD Verify performed a write.'
+    }
+    Invoke-Case 'AD join rerun is idempotent for correct domain, OU and trust' {
+        $state.Guest.PartOfDomain = $true
+        $state.Guest.Domain = 'lab.example'
+        & $adJoin -ConfigPath $configPath -Action Join -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner -Confirm:$false
+        Assert-True ($state.Writes.Count -eq 0) 'Already correctly joined guest was rejoined/rebooted.'
+    }
+    Invoke-Case 'AD verify rejects incorrect OU placement' {
+        $state.Guest.PartOfDomain = $true
+        $state.Guest.Domain = 'lab.example'
+        $state.ADComputerDn = 'CN=azlbicep01,OU=Other,DC=lab,DC=example'
+        Assert-Throws { & $adJoin -ConfigPath $configPath -Action Verify -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner } 'not in the configured OU'
+    }
+    Invoke-Case 'AD verify rejects an unhealthy secure channel without repair' {
+        $state.Guest.PartOfDomain = $true
+        $state.Guest.Domain = 'lab.example'
+        $state.SecureChannel = $false
+        Assert-Throws { & $adJoin -ConfigPath $configPath -Action Verify -LocalAdminCredential $localAdmin -DomainCredential $domainJoiner } 'secure channel is unhealthy'
+        Assert-True ($state.Writes.Count -eq 0) 'AD Verify attempted trust repair.'
+        Assert-True $state.SessionClosed 'Guest session was not cleaned up after an error.'
+    }
+    Invoke-Case 'Kubernetes rejects an unowned namespace' {
+        $state.Namespace = '{"metadata":{"labels":{"workshop":"other"}}}'
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Remove -Confirm:$false } 'ownership label'
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'delete' }).Count -eq 0) 'Unowned namespace was deleted.'
+    }
+    Invoke-Case 'Kubernetes rejects Arc loopback proxy' {
+        $state.Server = 'https://127.0.0.1:47011'
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'not a localhost Arc proxy'
+    }
+    Invoke-Case 'Kubernetes rejects external authentication plugins' {
+        $state.ExternalAuth = $true
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'external authentication plugin'
+    }
+    Invoke-Case 'Kubernetes propagates native command failures' {
+        $state.KubeFail = $true
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'kubectl failed (7)'
+    }
+    Invoke-Case 'Kubernetes Deploy WhatIf does not apply or scale' {
+        & $kubernetes -ConfigPath $configPath -Action Deploy -WhatIf
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'apply' -or $_ -contains 'scale' }).Count -eq 0) 'WhatIf changed Kubernetes resources.'
+    }
+    Invoke-Case 'Kubernetes creates missing namespace and forwards rendered manifest stdin' {
+        $state.Namespace = ''
+        & $kubernetes -ConfigPath $configPath -Action Deploy -Confirm:$false
+        Assert-True ($state.InputText.Contains('image: registry.lab.example:5000/azldemo/web@sha256:')) 'Manifest was not forwarded to kubectl stdin.'
+        Assert-True (-not $state.InputText.Contains('__WORKSHOP_IMAGE__')) 'Manifest placeholder was not rendered.'
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'apply' }).Count -eq 1) 'Expected one apply.'
+    }
+    Invoke-Case 'Kubernetes requires image from configured local registry' {
+        Set-Content $configPath -Value ($template.Replace("ContainerImage = 'registry.lab.example:5000/", "ContainerImage = 'docker.io/"))
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Deploy -Confirm:$false } 'configured local registry'
+    }
+    Invoke-Case 'Kubernetes scales and verifies exact requested availability' {
+        $state.Replicas = 3
+        $state.Available = 3
+        & $kubernetes -ConfigPath $configPath -Action Scale -Replicas 3 -Confirm:$false
+        Assert-True (@($state.Calls | Where-Object { $_ -contains '--replicas=3' }).Count -eq 1) 'Wrong scale command.'
+    }
+    Invoke-Case 'Kubernetes fails when available replicas differ' {
+        $state.Replicas = 3
+        $state.Available = 2
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Scale -Replicas 3 -Confirm:$false } 'Verification failed'
+    }
+    Invoke-Case 'Kubernetes removes only its owned namespace and waits' {
+        & $kubernetes -ConfigPath $configPath -Action Remove -Confirm:$false
+        $deletes = @($state.Calls | Where-Object { $_ -contains 'delete' })
+        Assert-True ($deletes.Count -eq 1 -and $deletes[0] -contains 'azldemo-workload' -and
+            $deletes[0] -contains '--wait=true') 'Wrong namespace cleanup command.'
+    }
+    $results | Format-Table -AutoSize -Wrap
+    $failures = @($results | Where-Object Result -NE 'PASS')
+    if ($failures.Count -gt 0) { throw "$($failures.Count) of $($results.Count) workshop tests failed." }
+    Write-Host "PASS: $($results.Count) repository tests. No Azure, Hyper-V or Kubernetes services were contacted."
+}
+finally {
+    Remove-Item -LiteralPath $configPath, $kubePath -Force -ErrorAction Stop
+    Remove-Item -LiteralPath $temporary -Force -ErrorAction Stop
+}

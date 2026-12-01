@@ -1,4 +1,4 @@
-# 02a - Azure Local cluster and LocalBox portal tour (25 minutes)
+# 03 - Azure Local cluster and LocalBox portal tour (20 minutes)
 
 ## Goal and preparation
 
@@ -17,7 +17,7 @@ absent. Verify the actual configured resources before presenting.
 its installed local portal/ARM; the screenshots here do not establish local
 portal feature parity. Do not disconnect the hosting VM to simulate that product.
 
-## 1. Explain the Jumpstart LocalBox layers (4 minutes)
+## 1. Explain the Jumpstart LocalBox layers (3 minutes)
 
 ```text
 Public Azure subscription
@@ -60,7 +60,27 @@ It helps explain where the workloads execute; it is **not the customer managemen
 interface** for this workshop. Do not operate these VMs from Hyper-V Manager.
 Names alone do not identify an AKS cluster's role, ownership or health.
 
-## 2. Open the Azure Local cluster resource (4 minutes)
+<details>
+<summary>Recorded AD infrastructure and OU policy context (read-only)</summary>
+
+![Existing Azure Local host and cluster computer objects in the lab AD](../_images/AzL%20in%20AD.png)
+
+The selected infrastructure OU contains host/cluster computer objects and a
+deployment user. These are **shared lab dependencies**, not the disposable
+Bicep guest. Preserve them during cleanup; the guest's separate OU placement is
+shown in [the AD join chapter](../04-bicep-automation/README.md#recorded-guest-computer-placement).
+
+![Group Policy Management showing no directly linked GPOs on the selected infrastructure OU](../_images/AzL%20-%20no%20GPOs.png)
+
+The selected OU's **Linked Group Policy Objects** list is empty. This does
+**not** prove that no policies apply: domain/site/parent inheritance and other
+effective-policy settings must be checked separately. Do not remove inherited
+policies, change GPO links or interpret the filename as an instruction to disable
+GPOs for Azure Local.
+
+</details>
+
+## 2. Open the Azure Local cluster resource (3 minutes)
 
 1. Search for **Azure Local**, select the existing cluster
    (`Microsoft.AzureStackHCI/clusters`) and open **Overview**.
@@ -79,7 +99,7 @@ Names alone do not identify an AKS cluster's role, ownership or health.
 **Screenshots to capture:** cluster overview, host inventory/capacity and custom
 location/resource bridge overview. Record the solution release and capture date.
 
-## 3. VM images and storage are provisioning prerequisites (5 minutes)
+## 3. VM images and storage are provisioning prerequisites (4 minutes)
 
 1. From the cluster's **Resources > VM images** (or the matching image inventory),
    show the **currently configured image list**. Capture this actual list before
@@ -102,12 +122,18 @@ the release-supported image workflow, not a public Marketplace download during
 the demo. Image versioning, licensing, trust and update preparation remain operator
 responsibilities.
 
-**Required screenshot:** configured VM image inventory with the selected Windows
-image and its successful provisioning status visible. Also capture its detail
-page and the selected storage path. No image screenshot has been collected from
-your live environment by this repository.
+### Recorded configured image inventory
 
-## 4. Logical networks, NICs and NSGs (5 minutes)
+![Configured Azure Local VM images with Windows and Ubuntu entries marked Available](../_images/VM%20-%20VM%20images.png)
+
+This is the actual **configured inventory**, not a generic Marketplace search:
+Windows 11, Windows Server 2025 and Ubuntu Server 24.04 LTS entries are marked
+**Available**. Their source is **Azure Marketplace** in this connected capture;
+it does not demonstrate disconnected image import or provide the selected
+Windows image's ARM ID/agent-readiness evidence. Still capture its detail page
+and the selected storage path, and use your configured supported image.
+
+## 4. Logical networks, NICs and NSGs (4 minutes)
 
 1. Open **Resources > Logical networks** on the Azure Local instance. Select the
    actual demo logical network and show its subnet/address prefix, allocation
@@ -129,13 +155,15 @@ your live environment by this repository.
 
 **Do not create/associate an empty NSG live:** it can deny inbound traffic.
 Do not change AD/DNS, routing, management access or shared network policy.
-The [networking chapter](../04-local-networking/README.md) later traces the
+The [networking chapter](../06-local-networking/README.md) later traces the
 specific demo VM's NIC/network and tests application reachability.
 
-**Screenshots to capture:** configured logical networks, selected network's
-IP/DNS/gateway details, NIC association and any actual NSG associations/rules.
-The [networking chapter embeds the None/Basic/Advanced creation-form examples](../04-local-networking/README.md#recorded-network-security-choices);
-these are not evidence of applied policy.
+The [networking inventory captures](../06-local-networking/README.md#recorded-logical-networks-and-managed-nics)
+now show logical networks and the demo NIC-to-network mapping. Still capture the
+selected network's IP/DNS/gateway details and exact NSG association properties.
+The [networking chapter's configured-rule and probe captures](../06-local-networking/README.md#recorded-nsg-rules-and-connectivity-probes)
+are distinct from the None/Basic/Advanced creation forms; compare each source
+and target carefully before claiming an effective-policy result.
 
 ## 5. Machines and AKS: infrastructure versus workloads (4 minutes)
 
@@ -152,7 +180,7 @@ these are not evidence of applied policy.
 4. Separate AKS-enabled infrastructure from an actual workload cluster, and AKS
    control-plane/worker VMs from application pods. They run on Azure Local even
    though LocalBox is managed through public ARM; this is not regular cloud AKS.
-5. Explain that [section 05](../05-local-kubernetes/README.md) reuses this workload
+5. Explain that [section 09](../09-local-kubernetes/README.md) reuses this workload
    cluster but changes only an isolated application namespace. Do not scale its
    pools or delete the service. If it is unavailable, stop and resolve access/
    health with the operator; no replacement cluster is created by the workshop.
@@ -162,7 +190,7 @@ these are not evidence of applied policy.
 **Recorded online cluster inventory:** the Azure Local resource lists
 `localbox-aks` as a connected Arc Kubernetes resource. This is the cluster's
 Kubernetes inventory blade, not its main host/capacity Overview. The
-[AKS chapter](../05-local-kubernetes/README.md#recorded-existing-cluster-and-node-pools)
+[AKS chapter](../09-local-kubernetes/README.md#recorded-existing-cluster-and-node-pools)
 shows the workload cluster details and existing pool without changing them.
 
 **Screenshots to capture:** managed VM inventory, the demo VM/Arc machine details,
@@ -177,7 +205,7 @@ created through the Arc resource bridge appear here; this is not a complete host
 VM inventory. Refresh and verify current provisioning/power state before any live
 lifecycle operation. This capture is not the cluster overview or VM image list.
 
-## Handoff and acceptance (3 minutes)
+## Handoff and acceptance (2 minutes)
 
 Before provisioning, point to the existing resources that populate
 [workshop configuration](../Workshop.example.psd1):
@@ -198,8 +226,8 @@ Before provisioning, point to the existing resources that populate
 - All screenshots are dated and labelled **LocalBox/public Azure management**.
   Redact sensitive identifiers before sharing; do not capture passwords.
 - No shared resources were modified. Continue to
-  [VM lifecycle](../03-local-vm-lifecycle/README.md) and
-  [Bicep deployment](../03a-bicep-automation/README.md).
+  [Bicep deployment](../04-bicep-automation/README.md), then
+  [VM lifecycle](../05-local-vm-lifecycle/README.md).
 
 For the 15-minute short version: architecture/cluster 4, images/storage 4,
 network/NSG 3, VM/AKS inventory 3 and prerequisite handoff 1 minute.

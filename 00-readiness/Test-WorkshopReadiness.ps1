@@ -11,7 +11,7 @@ if (-not (Get-Command bicep -ErrorAction SilentlyContinue)) {
     throw 'Standalone Bicep CLI missing from PATH. Install with winget install --id Microsoft.Bicep --exact, then open a new PowerShell 7 session.'
 }
 $PSNativeCommandUseErrorActionPreference = $false
-& bicep build (Join-Path $PSScriptRoot '..\03a-bicep-automation\main.bicep') --stdout --no-restore | Out-Null
+& bicep build (Join-Path $PSScriptRoot '..\04-bicep-automation\main.bicep') --stdout --no-restore | Out-Null
 if ($LASTEXITCODE -ne 0) {
     throw 'Bicep prerequisite check failed: the workshop template did not compile. Review compiler errors and prepare a working standalone Bicep CLI.'
 }

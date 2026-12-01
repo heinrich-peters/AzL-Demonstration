@@ -1,4 +1,4 @@
-# 01 - Portal, subscriptions and landing zones (25 minutes; ONLINE)
+# 01 - Portal, subscriptions and landing zones (15 minutes; ONLINE)
 
 ## Learning outcome
 
@@ -8,7 +8,7 @@ The **public** portal needs cloud connectivity. Disconnected operations provides
 a separately deployed local portal with a subset of services, not a cached
 public portal.
 
-## Whiteboard (8 minutes)
+## Whiteboard (5 minutes)
 
 ```text
 Microsoft Entra tenant: identity directory (not an AD DS domain)
@@ -39,7 +39,7 @@ Microsoft Entra tenant: identity directory (not an AD DS domain)
   but documented identity limitations exclude management groups across subscriptions.
   Public Azure billing semantics are not a promise about disconnected licensing.
 
-## Live walkthrough (12 minutes)
+## Live walkthrough (7 minutes)
 
 ### Recorded management-group and subscription hierarchy
 
@@ -59,6 +59,14 @@ not evidence of management-group support in disconnected operations.
    $c = Import-PowerShellDataFile .\Workshop.local.psd1
    Disable-AzContextAutosave -Scope Process
    Connect-AzAccount -Tenant $c.TenantId -Subscription $c.SubscriptionId -Scope Process
+   ```
+
+   If the exact known workshop sandbox was prestaged for Bicep/Policy rehearsal,
+   inspect its ID, tags and prepared inventory instead; **do not rerun creation**.
+   Do not adopt an unrelated existing RG. Only if the configured sandbox does
+   not yet exist, run:
+
+   ```powershell
    .\01-portal-and-landing-zones\New-GovernanceSandbox.ps1 -WhatIf
    .\01-portal-and-landing-zones\New-GovernanceSandbox.ps1
    ```
@@ -71,7 +79,7 @@ not evidence of management-group support in disconnected operations.
    and inherited entries. Do not add a lock unless you intend to remove it
    manually before the cleanup demo.
 
-## Expected result / fallback (5 minutes)
+## Expected result / fallback (3 minutes)
 
 One disposable RG contains exactly two empty Standard LRS storage accounts and
 workshop tags. No blobs, keys, secrets or customer data are needed. The script

@@ -157,9 +157,11 @@ preexisting assignment may do so. Do not claim a deny boundary.
 - Deactivate Contributor membership at the end and verify no effective sandbox
   access remains after propagation and a fresh sign-in. Activation expiry is
   time-bound, not a promise of instant revocation in already issued tokens.
-- RG-scoped assignments disappear with RG deletion in section 06. Entra groups,
+- RG-scoped assignments disappear with RG deletion in section 10. Entra groups,
   users, PIM eligibility and membership settings are not deleted; manage those
-  separately.
+  separately using the configured group object IDs and recorded demo-user ID.
+  [The final cleanup checklist](../10-scoped-cleanup/README.md#local-and-external-cleanup-checklist)
+  names these manual identity tasks; preserve preexisting users/groups.
 
 ## Recorded portal screenshots
 

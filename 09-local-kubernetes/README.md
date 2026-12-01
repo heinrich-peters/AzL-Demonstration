@@ -1,4 +1,4 @@
-# 05 - Reuse localbox-aks: applications on AKS on Azure Local (30 minutes)
+# 09 - Reuse localbox-aks: applications on AKS on Azure Local (30 minutes)
 
 ## Scope and safety boundary (3 minutes)
 
@@ -152,15 +152,21 @@ KubeconfigPath = 'C:\LocalBox\workshop.kubeconfig'
 KubeContext = 'localbox-aks' # Use the actual NAME from your file.
 ```
 
-Start your approved proxy for **localbox-aks** in a separate terminal and leave
-it running through readiness, deployment, verification and namespace cleanup.
-For an Arc Cluster Connect proxy, check `az connectedk8s proxy --help` for your
-installed version and select the existing cluster RG/subscription explicitly.
-Do not install extensions or change shared authorization just for this demo.
-Use the kubeconfig/context produced by that proxy; exporting an existing
-proxy configuration preserves its localhost address and is valid for this mode.
-If the proxy restarts with a different endpoint/token, refresh the dedicated
-configuration before retrying.
+Start your approved proxy for **localbox-aks** using the
+[Terminal 1 commands at the start of Part A](#start-the-localbox-proxy-first-terminal-1-online-only).
+Leave it running through readiness, deployment, verification and namespace
+cleanup. This is **`az connectedk8s proxy`**, not `kubectl proxy`: the latter
+requires an already working Kubernetes connection and does not establish Arc
+Cluster Connect access.
+
+The commands explicitly update your dedicated `KubeconfigPath` and select
+`KubeContext`, avoiding a stale export from another proxy session. Use only a
+demo-specific file outside the repository; its parent directory must already
+exist. If the proxy restarts, let it refresh that file before retrying. Do not
+copy an old certificate/token over the refreshed configuration or disable TLS.
+Check `az connectedk8s proxy --help` for your installed release; the `connectedk8s`
+extension, proxy dependencies and required access must be prepared in advance.
+Do not install cluster extensions or change shared authorization just for this demo.
 
 The opt-in permits HTTP or HTTPS **only on loopback addresses** such as
 `127.0.0.1`, `localhost` or `::1`; remote endpoints still require HTTPS. Existing
@@ -173,11 +179,40 @@ application to cloud AKS. Arc proxy access can depend on Azure connectivity/
 authentication and is **not a disconnected-access demonstration**. Proxy mode
 is rejected when `ControlPlane.Mode = 'Disconnected'`.
 
-Retry with the proxy running:
+In a second terminal, test the exact generated context before readiness:
 
 ```powershell
+$c = Import-PowerShellDataFile .\Workshop.local.psd1
+kubectl --kubeconfig $c.KubeconfigPath --context $c.KubeContext `
+    get nodes -o wide --request-timeout=15s
+# Continue only if the Kubernetes API call succeeded:
 .\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM
 ```
+
+<details>
+<summary>Recorded online proxy and context setup (sanitized reference)</summary>
+
+![Arc Cluster Connect proxy listening on port 47011 and updating a kubeconfig](../_images/AKS%20-%20kubectl%20-%20proxy.png)
+
+The proxy is listening and the context is merged into the user's **default**
+kubeconfig. This is online Arc access. Follow Part A's current commands with
+explicit subscription, dedicated `--file` and `--kube-context`, rather than
+copying this older command's environment-variable/default-file assumptions.
+
+![Sanitized kubeconfig view showing a localhost proxy endpoint and localbox-aks context](../_images/AKS%20-%20kubectl%20-%20config.png)
+
+The certificate content is obscured and the token shown is a placeholder.
+The localhost endpoint identifies the proxy path, **not direct/offline cluster
+access**. Do not copy this configuration or publish unredacted `--raw` output.
+
+![Earlier kubeconfig export followed by a context listing identifying localbox-aks](../_images/AKS%20-%20kubectl%20-%20configfile.png)
+
+The **NAME** column identifies `localbox-aks`. The earlier export shown here
+preserves the existing proxy endpoint/certificate; it does not refresh stale
+credentials. Prefer the running proxy writing the dedicated config directly as
+documented above. Never capture or commit a real credential-bearing export.
+
+</details>
 
 #### 2. LocalRegistry
 
@@ -245,7 +280,7 @@ After replacing the placeholders in your private config, verify:
 
 ```powershell
 .\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM
-.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
+.\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
 ```
 
 Readiness checks the cluster/API; WhatIf checks the application target and image
@@ -280,8 +315,39 @@ to remove only the empty namespace you just created.
 
 ## Part A - Inspect existing AKS infrastructure (5 minutes)
 
+### Start the LocalBox proxy first (Terminal 1, online only)
+
+If `AllowLocalKubeProxy = $true`, open a **separate PowerShell terminal** in the
+repository and run this **before** readiness or application commands. Use the
+explicitly authenticated CLI cloud/tenant/subscription prepared in chapter 00.
+Skip this step for direct API access or Disconnected mode.
+
 ```powershell
-.\05-local-kubernetes\Invoke-AzureLocalAKS.ps1 -Action Inspect
+$c = Import-PowerShellDataFile .\Workshop.local.psd1
+az connectedk8s proxy `
+    --name $c.AKS.Name `
+    --resource-group $c.AKS.ResourceGroup `
+    --subscription $c.ControlPlane.SubscriptionId `
+    --file $c.KubeconfigPath `
+    --kube-context $c.KubeContext
+```
+
+Wait for the proxy to report that it is listening and the kubeconfig is ready.
+**Leave Terminal 1 running.** If the command fails, resolve that error first;
+do not continue using a leftover kubeconfig. Do not launch a second proxy on
+the same port if your existing demo proxy is already running with this file/context.
+
+### Inspect and check readiness (Terminal 2)
+
+In another terminal in the repository, verify the proxy connection if used,
+then run the read-only infrastructure checks:
+
+```powershell
+$c = Import-PowerShellDataFile .\Workshop.local.psd1
+kubectl --kubeconfig $c.KubeconfigPath --context $c.KubeContext `
+    get nodes -o wide --request-timeout=15s
+# Continue only if the Kubernetes API call succeeded:
+.\09-local-kubernetes\Invoke-AzureLocalAKS.ps1 -Action Inspect
 # Can be run before the VM sandbox RG is created:
 .\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM
 ```
@@ -327,11 +393,13 @@ namespace and capture a fresh post-cleanup result after running Remove.
 
 ## Part B - Deploy, inspect and scale the application (15 minutes)
 
+Continue in **Terminal 2**; keep the online proxy in Terminal 1 running if used.
+
 ```powershell
-.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
-.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy
-.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Verify
-.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Scale -Replicas 3
+.\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
+.\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy
+.\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Verify
+.\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Scale -Replicas 3
 ```
 
 The rendered manifest creates only the labelled namespace, ConfigMap, Deployment
@@ -353,6 +421,15 @@ kubectl --kubeconfig $c.KubeconfigPath --context $c.KubeContext `
 Expected: "Azure Local - local workload", ready pods on the existing AKS nodes,
 and the approved local image reference. For pull failures inspect namespace
 events and existing registry access; never download a public fallback silently.
+
+#### Recorded application replica scale-out
+
+![Three web application pods showing Running and one ready container each on different nodes](../_images/AKS%20-%20Pods%20-%20Skaled.png)
+
+The three `web-*` pods each show **1/1 Ready**, Running and zero restarts,
+on three different node names. This is application scale-out, not a node-pool
+change. It does not show the earlier one-replica baseline, namespace ownership
+label, configured image digest or distinct fault domains; verify those separately.
 
 ### Optional: browser access through a LoadBalancer Service
 
@@ -382,8 +459,8 @@ them first rather than guessing an IP or changing the shared pool.
 Deploy or update the existing application:
 
 ```powershell
-.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
-.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy
+.\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
+.\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy
 ```
 
 After the pods are ready, the helper waits up to another **120 seconds** for the
@@ -425,6 +502,33 @@ To return to the default, set `KubernetesServiceType = 'ClusterIP'` and run Depl
 this may reset application replicas to the manifest's initial one. The controller
 should release the old per-Service allocation; have the operator confirm release.
 Deleting the workshop namespace performs final cleanup as described below.
+
+#### Recorded load-balancer allocation and browser result
+
+![Existing ARP-advertised load-balancer pool with address range 10.10.0.20 through 10.10.0.50](../_images/AKS%20-%20Network%20-%20ARP%20LB.png)
+
+The recorded pool **`arpmetallab`** is Succeeded, uses **ARP** advertisement and
+contains **`10.10.0.20-10.10.0.50`**. This is existing shared configuration,
+not a pool created by the demo. Do not recreate it or assume its addresses are
+available in another environment.
+
+![Namespace-local web LoadBalancer Service with external IP 10.10.0.20](../_images/AKS%20-%20Service%20with%20External%20URL.png)
+
+The Service is explicitly in **`azldemo-workload`**: `web` is **LoadBalancer**,
+with ClusterIP **`10.103.251.2`**, external/VIP **`10.10.0.20`** and
+**`80:31309/TCP`**. The browser uses **`http://10.10.0.20/`**, not the ClusterIP,
+the NodePort 31309 or the Arc proxy's localhost port. "External" means external
+to the Kubernetes Service network here, not necessarily a public-internet IP.
+
+![Browser inside the lab displaying the Azure Local workshop page at 10.10.0.20](../_images/AKS%20-%20internal%20Browser.png)
+
+This records successful HTTP access to the matching VIP from inside the lab.
+It does not prove access from an outside client, image pulls without internet,
+or disconnected management. The page's "locally mirrored content" wording is
+static demonstration text, **not verification of the deployed image's registry**.
+The address is plain HTTP and appropriate only for the approved demo network.
+Capture fresh namespace absence and VIP release after cleanup; none of these
+screenshots proves that resources were subsequently removed.
 
 ### Optional background: existing Kubernetes resources
 
@@ -471,8 +575,8 @@ DNS and Arc services, not the demo's namespace-local `web` Service.
    service account changes, ConfigMap, Service, Deployment, ReplicaSets and pods:
 
    ```powershell
-   .\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Remove -WhatIf
-   .\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Remove
+   .\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Remove -WhatIf
+   .\09-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Remove
    ```
 
    The wrapper requires the ownership label, waits for deletion and checks that
@@ -486,7 +590,7 @@ DNS and Arc services, not the demo's namespace-local `web` Service.
 3. Verify that the preexisting service remains healthy and its pools/nodes remain:
 
    ```powershell
-   .\05-local-kubernetes\Invoke-AzureLocalAKS.ps1 -Action Inspect
+   .\09-local-kubernetes\Invoke-AzureLocalAKS.ps1 -Action Inspect
    $c = Import-PowerShellDataFile .\Workshop.local.psd1
    kubectl --kubeconfig $c.KubeconfigPath --context $c.KubeContext get nodes -o wide
    kubectl --kubeconfig $c.KubeconfigPath --context $c.KubeContext `
@@ -507,8 +611,13 @@ DNS and Arc services, not the demo's namespace-local `web` Service.
    created directly by the helper. Any controller-managed per-Service load-balancer
    resources must have been released through Service deletion.
 
+5. Complete [chapter 10's remaining local/external checklist](../10-scoped-cleanup/README.md#local-and-external-cleanup-checklist),
+   including any separately staged registry tag `azldemo/web:workshop`, demo-only
+   client image references and additional kubeconfig copies. Namespace deletion
+   does not remove these. Preserve shared registry images and all preexisting files.
+
 **Never run `az aksarc delete`, delete `localbox-aks` in the portal, remove node
-pools, or delete its Azure Local cluster RG.** Section 06 is only for the separate
+pools, or delete its Azure Local cluster RG.** Section 10 is only for the separate
 VM/storage sandbox; its safety checks protect `AKS.ResourceGroup` and refuse a
 sandbox containing Kubernetes cluster resources. Deleting the sandbox RG does
 not clean Kubernetes objects on this shared cluster: complete namespace cleanup
@@ -517,11 +626,12 @@ here first.
 For the shorter workshop, reuse this same cluster and shorten application
 discussion; do not replace application scaling with shared node-pool changes.
 
-Still to capture: **demo-specific** namespace/ownership label, `web` deployment,
-pods and Service before/after scaling, optional LoadBalancer address/browser
-access and released allocation, fresh namespace absence after cleanup and the
-preserved cluster/node pools. The recorded system-resource
-screenshots above do not replace these. Do not capture kubeconfig secrets.
+Still to capture: **demo-specific** namespace/ownership label, `web` Deployment
+and verified image reference, one-replica baseline paired with the recorded
+three-pod state, released LoadBalancer allocation, fresh namespace absence after
+cleanup and preserved cluster/node pools. The new Service/browser screenshots
+cover exposure and page delivery, not cleanup or offline image provenance.
+Do not capture kubeconfig secrets.
 
 ## References
 

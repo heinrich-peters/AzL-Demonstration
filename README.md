@@ -38,6 +38,7 @@ The outer Azure VM, billing and remote access also remain cloud dependencies.
 | Guest AD join | Deployment-time domain join extension with secure runtime credentials | Guest AD/DNS required; validate extension availability against the appliance release |
 | Container application | `kubectl` to the AKS API using local image content | Same application/data-plane boundary; not cluster provisioning |
 | Update management | Azure Update Manager: Azure Local solution update inventory/history and guest patching comparison, explicitly online | Release-supported local solution/appliance update workflows and local guest update sources; not public Azure Update Manager |
+| Azure Policy | Sandbox-scoped tag enforcement through public Azure Policy, explicitly an online stand-in | Supported built-in definitions and assignments through local portal/CLI; no disconnected compliance dashboard, remediation actions or exemptions |
 
 Current documented disconnected identity integration uses **AD FS authentication
 and AD groups**. Entra RBAC remains an explicitly online comparison. Management
@@ -66,20 +67,21 @@ boundaries above and the selected release's support matrix for commitments.
 | [00 - Readiness and management endpoints](00-readiness/README.md) | 15 | Identify which portal/control plane is actually present |
 | [01 - Portal and landing zones](01-portal-and-landing-zones/README.md) | 15 | Explain subscriptions, RGs and governance |
 | [02 - Entra-backed Azure RBAC](02-entra-rbac/README.md) | 25 | Private-browser no-access baseline, then PIM Reader/Contributor activation |
-| [02a - Cluster portal and LocalBox architecture](02a-cluster-portal-tour/README.md) | 25 | Tour hosts, images, storage, logical networks/NSGs, machines and AKS prerequisites |
-| [03 - Azure Local VM lifecycle](03-local-vm-lifecycle/README.md) | 25 | Create through the portal; inspect/start/stop via management APIs |
-| [03a - Bicep and AD automation](03a-bicep-automation/README.md) | 30 | Explain/rehearse the same VM's IaC creation and guest domain join |
-| [04 - Azure Local networking / SDN](04-local-networking/README.md) | 15 | Inspect managed NIC/logical-network resources, not host switches |
+| [03 - Cluster portal and LocalBox architecture](03-cluster-portal-tour/README.md) | 20 | Tour hosts, images, storage, logical networks/NSGs, machines and AKS prerequisites |
+| [04 - Bicep and AD automation](04-bicep-automation/README.md) | 25 | Create the managed VM through IaC and join its guest to AD |
+| [05 - Azure Local VM lifecycle](05-local-vm-lifecycle/README.md) | 20 | Review the alternative portal creation path; inspect/start/stop the existing VM |
+| [06 - Azure Local networking / SDN](06-local-networking/README.md) | 15 | Inspect managed NIC/logical-network resources, not host switches |
 | Break | 10 | |
-| [05 - Existing AKS and isolated application](05-local-kubernetes/README.md) | 30 | Inspect localbox-aks; deploy/scale/remove a dedicated namespace; optionally expose its website through the existing load-balancer integration |
-| [05a - Azure Update Manager](05a-update-manager/README.md) | 20 | Inspect Azure Local solution updates; distinguish guest patching and disconnected maintenance |
-| [06 - Scoped cleanup](06-scoped-cleanup/README.md) | 20 | Delete disposable managed resources, preserving shared infrastructure |
+| [07 - Azure Update Manager](07-update-manager/README.md) | 20 | Inspect Azure Local solution updates; distinguish guest patching and disconnected maintenance |
+| [08 - Azure Policy](08-azure-policy/README.md) | 20 | Explain RBAC versus Policy; demonstrate a missing-tag denial and compliant resource creation |
+| [09 - Existing AKS and isolated application](09-local-kubernetes/README.md) | 30 | Inspect localbox-aks; deploy/scale/remove a dedicated namespace; optionally expose its website through the existing load-balancer integration |
+| [10 - Scoped cleanup](10-scoped-cleanup/README.md) | 15 | Delete disposable managed resources, preserving shared infrastructure |
 | Discussion / buffer | 10 | Map the demonstrated model to the customer's disconnected deployment |
 | **Total** | **240** | **4 hours** |
 
-For 3 hours: readiness 10, portal 10, RBAC 15, cluster tour 15, VM 15,
-Bicep/AD 20, networking 10, break 10, AKS 35, Update Manager 10, cleanup 15,
-discussion 15 = 180 minutes.
+For 3 hours: readiness 10, portal 10, RBAC 15, cluster tour 15, Bicep/AD 20,
+VM 15, networking 10, break 10, Update Manager 10, Policy 10, AKS 30, cleanup 15,
+discussion 10 = 180 minutes.
 Prestage VM creation for the short version; show the API request and existing
 deployment evidence rather than waiting for first boot live. Reuse the existing
 `localbox-aks` cluster in the Azure Local cluster RG for both workshop lengths.
@@ -87,6 +89,12 @@ The portal and
 Bicep walkthroughs are alternative creation paths for **one** VM, not two guests.
 Use read-only inventory/history and prestaged screenshots for Update Manager;
 do not start a platform upgrade or wait for guest patch installation live.
+Prestage the Policy assignment and rehearse propagation before the workshop;
+do not spend the live slot waiting for enforcement or compliance reporting.
+
+Chapters now use consecutive numbers **00-10**, without letter suffixes. Update
+saved commands/bookmarks to the new folder names. In particular, Bicep is `04`,
+VM lifecycle is `05`, Update Manager is `07`, Policy is `08` and Kubernetes is `09`.
 
 ## Start here
 
@@ -102,7 +110,9 @@ do not start a platform upgrade or wait for guest patch installation live.
    in `AKS.ResourceGroup` (the Azure Local cluster RG), which must never be the
    disposable sandbox. The shared image, logical networks, custom location and
    storage paths also stay outside. Remove AKS demo objects through namespace
-   cleanup, not RG deletion.
+   cleanup, not RG deletion. Finish [the local/external cleanup checklist](10-scoped-cleanup/README.md#local-and-external-cleanup-checklist)
+   too: the AD computer, stale DNS records, demo-only credentials/files and
+   optionally staged registry content are not removed by RG deletion.
 4. The control-plane CLI scripts support explicit `LocalBoxConnected` and
    `Disconnected` endpoint checks. They do not install a local control plane,
    configure a cloud, sign in, disable TLS validation or fall back to public Azure.
@@ -135,26 +145,29 @@ tests are not proof that this LocalBox contains a disconnected control plane.
 
 ## Recommended screenshots still missing
 
-The supplied images cover portal hierarchy, RBAC group assignments, VM creation/
-deployment, NSG forms, existing AKS inventory/system resources and Update Manager's
-machine inventory. They do **not** yet cover the following evidence.
+The supplied images now cover portal hierarchy, RBAC group assignments, configured
+VM images, VM creation/deployment and lifecycle UI examples, AD guest OU placement,
+logical networks/NIC mappings, NSG forms/rules/probes, online AKS proxy setup,
+three ready application pods, LoadBalancer/VIP browser access, shared AKS inventory
+and Update Manager's machine inventory. Remaining recommended evidence is below.
 Capture actual results rather than relabelling a form or pre-demo baseline.
 
 | Priority | Chapter | Recommended capture |
 | --- | --- | --- |
-| High | [Cluster tour](02a-cluster-portal-tour/README.md) | **Configured VM image inventory** and selected Windows image details/status; no existing image shows the available image catalogue |
-| High | [Cluster tour](02a-cluster-portal-tour/README.md) | Azure Local main Overview with solution version/health, two-host inventory/capacity, custom location/resource bridge and selected storage path |
-| High | [Networking](04-local-networking/README.md) | Actual logical-network subnet/IP pool/DNS/gateway; managed NIC reference and **applied NSG association/rules**, not creation-form selections |
+| High | [Cluster tour](03-cluster-portal-tour/README.md) | Selected Windows image detail/ARM ID, agent compatibility and disconnected import evidence if applicable; the configured Available-image catalogue is now included |
+| High | [Cluster tour](03-cluster-portal-tour/README.md) | Azure Local main Overview with solution version/health, two-host inventory/capacity, custom location/resource bridge and selected storage path |
+| High | [Networking](06-local-networking/README.md) | Selected logical-network subnet/IP pool/DNS/gateway and exact NSG association IDs; a matched rule/source/destination before-and-after test, since recorded rule sources do not match the probe source |
 | High | [RBAC](02-entra-rbac/README.md) | Demo-user no-access baseline; actual PIM eligible membership and completed activation; Reader write denial versus Contributor success |
-| High | [AKS application](05-local-kubernetes/README.md) | `azldemo-workload` ownership label; `web` deployment/pods/Service with 1 then 3 ready replicas and local-registry image; served demo page |
-| High | [AKS cleanup](05-local-kubernetes/README.md) | Fresh namespace absence after Remove **and** preserved localbox-aks/node pools; existing namespace baseline is not cleanup evidence |
-| High | [Scoped cleanup](06-scoped-cleanup/README.md) | Current sandbox inventory/WhatIf and verified RG absence after deletion; existing screenshot only shows confirmation before deletion |
-| Medium | [Bicep/AD](03a-bicep-automation/README.md) | ARM Preview/what-if and post-reboot guest domain/healthy secure channel plus AD computer OU; extension provisioning success alone does not verify these |
-| Medium | [VM lifecycle](03-local-vm-lifecycle/README.md) | Managed demo VM detail/ARM scope and verified Stopped then Running state; existing inventory shows the Bicep VM as Accepted |
-| Medium | [Update Manager](05a-update-manager/README.md) | **Azure Local** solution-update inventory/details/history; completed guest assessment and prepared maintenance window/history; existing Machines view shows assessment in progress |
+| High | [AKS application](09-local-kubernetes/README.md) | `azldemo-workload` ownership label, `web` Deployment/image provenance and one-replica baseline paired with the supplied three-ready-pod result; Service/VIP and served page are now included |
+| High | [AKS cleanup](09-local-kubernetes/README.md) | Fresh namespace absence after Remove **and** preserved localbox-aks/node pools; existing namespace baseline is not cleanup evidence |
+| High | [Scoped cleanup](10-scoped-cleanup/README.md) | Current sandbox inventory/WhatIf, verified RG/guest absence, AD computer/DNS cleanup and VIP release; supplied captures show existing objects/confirmation, not completed removal |
+| Medium | [Bicep/AD](04-bicep-automation/README.md) | ARM Preview/what-if, post-reboot guest domain/healthy secure channel and AD DN/GUID properties; the supplied directory tree covers computer presence/OU placement only |
+| Medium | [VM lifecycle](05-local-vm-lifecycle/README.md) | The same managed Bicep demo VM's ARM scope and verified Stopped then Running states; supplied control/status examples show different Windows images, not that paired transition |
+| Medium | [Update Manager](07-update-manager/README.md) | **Azure Local** solution-update inventory/details/history; completed guest assessment and prepared maintenance window/history; existing Machines view shows assessment in progress |
+| Medium | [Azure Policy](08-azure-policy/README.md) | Exact sandbox scope/definition/parameter; missing-tag denial identifying the demo assignment; successful tagged creation and verified assignment/probe cleanup |
 | Medium | [Portal/landing zones](01-portal-and-landing-zones/README.md) | LocalBox outer hosting RG, separate sandbox inventory/tags, directory/subscription filtering and admin-versus-limited-user comparison |
 | Medium | [Readiness](00-readiness/README.md) | Successful tool/endpoint readiness output and verified CLI cloud/ARM target, with identifiers redacted |
-| Optional | [Architecture](02a-cluster-portal-tour/README.md) | Labelled LocalBox outer/nested topology; documented source/release/legend for the service comparison and confirmation of actual Network Controller topology |
+| Optional | [Architecture](03-cluster-portal-tour/README.md) | Labelled LocalBox outer/nested topology; documented source/release/legend for the service comparison and confirmation of actual Network Controller topology |
 
 Review all images for sensitive identifiers before sharing. Add capture dates
 and release/context captions. Only add local disconnected portal evidence if that
@@ -169,4 +182,5 @@ control plane is actually deployed; public Azure screenshots cannot substitute.
 - [Disconnected identity](https://learn.microsoft.com/en-us/azure/azure-local/manage/disconnected-operations-identity)
 - [AKS through the disconnected control plane](https://learn.microsoft.com/en-us/azure/aks-hybrid-edge/local/disconnected-operations/overview)
 - [Azure landing zones](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/)
+- [Azure Policy in disconnected operations and its limitations](https://learn.microsoft.com/en-us/azure/azure-local/manage/disconnected-operations-policy)
 - [RG deletion behavior](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/delete-resource-group)

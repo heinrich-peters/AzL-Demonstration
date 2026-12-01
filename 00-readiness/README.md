@@ -1,4 +1,4 @@
-# 00 - Readiness: establish the management endpoint (20 minutes)
+# 00 - Readiness: establish the management endpoint (15 minutes)
 
 ## Opening statement
 
@@ -45,31 +45,37 @@ claiming a live disconnected demonstration.
   management, a logical network with AD DNS/routing, storage path and custom
   location. Keep these shared resources outside the disposable RG.
   Disconnected VM images come from local shares, not public Marketplace downloads.
-- Prepare **one Azure Local-managed VM** using the portal or section 03a's Bicep.
+- Prepare **one Azure Local-managed VM** using the portal or section 04's Bicep.
   Set `BicepVM` metadata/IDs. No Hyper-V GUIDs or host filesystem paths are needed.
 - Reuse the existing **`localbox-aks` workload cluster** in the Azure Local
   cluster RG. Set `AKS.ResourceGroup` explicitly, separate from the disposable
   sandbox; no cluster creation, node-pool scaling, upgrades or deletion are part
-  of section 05. Confirm existing healthy nodes, capacity and a pre-staged local
+  of section 09. Confirm existing healthy nodes, capacity and a pre-staged local
   application image/registry. Do not mark the shared cluster disposable.
   For optional browser access with `KubernetesServiceType = 'LoadBalancer'`,
   confirm the existing controller/address pool, spare VIP capacity, browser-to-VIP
   routing on TCP 80 and controller-managed release on Service deletion. See the
-  [LoadBalancer setup](../05-local-kubernetes/README.md#optional-browser-access-through-a-loadbalancer-service).
+  [LoadBalancer setup](../09-local-kubernetes/README.md#optional-browser-access-through-a-loadbalancer-service).
 - Prepare Kubernetes credentials through the control plane. The application
   API uses an explicit kubeconfig/context; credentials must work locally for
   disconnected claims. Do not present an Entra token or public Arc proxy as offline.
   For an online LocalBox rehearsal through a running local proxy, explicitly set
-  `AllowLocalKubeProxy = $true`; see the [AKS proxy setup](../05-local-kubernetes/README.md#online-localbox-alternative-use-your-existing-local-proxy).
+  `AllowLocalKubeProxy = $true`; see the [AKS proxy setup](../09-local-kubernetes/README.md#online-localbox-alternative-use-your-existing-local-proxy).
   This opt-in is rejected in Disconnected mode.
 - For deployment-time AD join, prepare an existing OU, delegated joiner and guest
   AD/DNS connectivity. `Deploy-BicepVM.ps1 -JoinDomain` enables guest management
   and deploys the domain join extension; the client needs neither RSAT, direct AD
   connectivity nor WinRM. Rehearse guest agent/extension connectivity for LocalBox.
-  The [legacy guest workflow](../03a-bicep-automation/README.md#optional-legacy-guest-ad-join-and-verification)
+  The [legacy guest workflow](../04-bicep-automation/README.md#optional-legacy-guest-ad-join-and-verification)
   remains available separately with its HTTPS/optional RSAT prerequisites.
 - Pre-create Entra test users/groups for the short **online** RBAC comparison.
   Local management RBAC, guest AD membership and Kubernetes RBAC are distinct.
+- Rehearse [chapter 08's Policy assignment](../08-azure-policy/README.md) at the
+  disposable RG only. Prepare assignment permissions, propagation and an empty
+  tagged storage probe for the online comparison. Verify local built-in support
+  separately on an actual appliance; no disconnected compliance dashboard,
+  remediation or exemption is demonstrated. Remove the demo assignment/probe
+  before final RG cleanup.
 - Rehearse resource provisioning and record long-running operations before the
   workshop. Use screenshots as labelled fallback evidence, not false live success.
 
@@ -110,7 +116,7 @@ Installation alone is not deployment readiness: create the tagged sandbox,
 configure existing Azure Local image/network/storage/custom-location IDs, and
 set `BicepVM.Location` to their Azure Local ARM region (not the sandbox RG location).
 Then authenticate Az PowerShell with the required resource permissions as described
-in [the Bicep runbook](../03a-bicep-automation/README.md).
+in [the Bicep runbook](../04-bicep-automation/README.md).
 For air-gapped clients, stage approved installers/modules in advance rather
 than running internet-dependent installation commands.
 
@@ -132,6 +138,14 @@ existing `localbox-aks` in `AKS.ResourceGroup` and its Kubernetes API without
 requiring the sandbox RG. After creating the tagged sandbox and VM, run without
 switches for full probes. The sandbox RG/tag checks apply whenever VM probes
 are enabled; AKS uses its own protected infrastructure RG.
+
+When using `AllowLocalKubeProxy = $true`, first start **`az connectedk8s proxy`**
+in a separate terminal using the [AKS startup commands](../09-local-kubernetes/README.md#start-the-localbox-proxy-first-terminal-1-online-only).
+Those commands select the configured cluster, subscription and dedicated
+kubeconfig/context. Leave the proxy running, test `kubectl get nodes` as shown,
+then run `-SkipVM` readiness in the second terminal. The
+`-SkipVM -SkipKubernetes` client-only check above does not need a proxy.
+Do not substitute `kubectl proxy` or present Arc proxy access as disconnected.
 
 Actual disconnected operations: follow the appliance operator's
 [CLI setup](https://learn.microsoft.com/en-us/azure/azure-local/manage/disconnected-operations-cli)

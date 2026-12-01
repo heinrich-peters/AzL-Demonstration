@@ -443,15 +443,15 @@ function Start-Process {
     [pscustomobject]@{ ExitCode = $state.RebootExitCode }
 }
 
-$cleanup = Join-Path $root '06-scoped-cleanup\Remove-WorkshopResourceGroup.ps1'
+$cleanup = Join-Path $root '10-scoped-cleanup\Remove-WorkshopResourceGroup.ps1'
 $access = Join-Path $root '02-entra-rbac\Test-WorkshopAccess.ps1'
 $rbac = Join-Path $root '02-entra-rbac\Set-WorkshopRbac.ps1'
 $create = Join-Path $root '01-portal-and-landing-zones\New-GovernanceSandbox.ps1'
-$kubernetes = Join-Path $root '05-local-kubernetes\Invoke-KubernetesDemo.ps1'
-$vmAction = Join-Path $root '03-local-vm-lifecycle\Invoke-AzureLocalVMAction.ps1'
-$aksAction = Join-Path $root '05-local-kubernetes\Invoke-AzureLocalAKS.ps1'
-$bicepDeploy = Join-Path $root '03a-bicep-automation\Deploy-BicepVM.ps1'
-$adJoin = Join-Path $root '03a-bicep-automation\Join-BicepVMDomain.ps1'
+$kubernetes = Join-Path $root '09-local-kubernetes\Invoke-KubernetesDemo.ps1'
+$vmAction = Join-Path $root '05-local-vm-lifecycle\Invoke-AzureLocalVMAction.ps1'
+$aksAction = Join-Path $root '09-local-kubernetes\Invoke-AzureLocalAKS.ps1'
+$bicepDeploy = Join-Path $root '04-bicep-automation\Deploy-BicepVM.ps1'
+$adJoin = Join-Path $root '04-bicep-automation\Join-BicepVMDomain.ps1'
 $readiness = Join-Path $root '00-readiness\Test-WorkshopReadiness.ps1'
 
 try {
@@ -492,7 +492,7 @@ try {
         & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes
         Assert-True ($state.BicepBuilds -eq 1 -and $state.Writes.Count -eq 0 -and
             $state.BicepArguments[0] -eq 'build' -and
-            $state.BicepArguments[1] -eq (Join-Path $root '00-readiness\..\03a-bicep-automation\main.bicep') -and
+            $state.BicepArguments[1] -eq (Join-Path $root '00-readiness\..\04-bicep-automation\main.bicep') -and
             $state.BicepArguments -contains '--stdout' -and
             $state.BicepArguments -contains '--no-restore') 'Readiness did not compile the workshop template without deploying.'
         Assert-True (@($state.AzCalls | Where-Object { $_[0] -eq 'extension' }).Count -eq 2) 'Extension checks were skipped.'

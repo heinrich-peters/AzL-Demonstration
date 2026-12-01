@@ -1,15 +1,15 @@
-# 03a - Azure Local IaC and guest AD configuration (30 minutes)
+# 04 - Azure Local IaC and guest AD configuration (25 minutes)
 
-## One VM, one control-plane management model (5 minutes)
+## One VM, one control-plane management model (4 minutes)
 
 [main.bicep](main.bicep) creates an **Azure Local-managed VM**, its managed NIC
 and HCI machine/VM-instance resources. It references an existing Azure Local image,
 logical network, storage path and custom location. It does not create an Azure
 IaaS VM or call native Hyper-V commands.
 
-The portal walkthrough in section 03 and this Bicep template are **alternative
+The portal walkthrough in section 05 and this Bicep template are **alternative
 clients for the same management API**. Use Bicep for the actual creation, then
-use section 03's portal/CLI lifecycle on that same resource.
+use section 05's portal/CLI lifecycle on that same resource.
 
 For LocalBox the provided Az PowerShell deployment wrapper uses **public ARM**.
 This is the online stand-in for the production disconnected operating model,
@@ -44,6 +44,11 @@ the release's supported resource schemas. The wrapper deliberately refuses
   `Microsoft.Compute/JsonADDomainExtension` as an Arc machine extension.
   Without that switch, guest management remains disabled (`provisionVMAgent=false`)
   and the VM is created without a domain join extension.
+- Before joining, have the AD operator record whether `BicepVM.ComputerName`
+  already exists in `DomainJoin.OUPath`, including any preexisting object GUID
+  and DNS records. After joining, record the actual computer GUID/DNS name/IP.
+  This distinguishes a demo-created object from a reused account during manual
+  cleanup; it does not require the workshop client to have direct AD access.
 
 ### Resource region versus RG location
 
@@ -69,7 +74,7 @@ This is an ARM registration region, not the physical location of the hosts.
 Then rerun ARM Preview before Deploy; a failed deployment may have left resources
 behind. The wrapper retains its ownership checks and incremental deployment mode.
 
-## Bicep creation (10 minutes)
+## Bicep creation (8 minutes)
 
 ```powershell
 $c = Import-PowerShellDataFile .\Workshop.local.psd1
@@ -79,11 +84,11 @@ $localAdmin = Get-Credential -UserName $c.BicepVM.AdminUsername -Message 'New Wi
 $joiner = Get-Credential -UserName $c.DomainJoin.Username -Message 'Delegated AD joiner'
 
 # Script preview: no deployment, password prompt or compilation:
-.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -JoinDomain -WhatIf
+.\04-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -JoinDomain -WhatIf
 # Actual ONLINE ARM what-if and incremental deployment in LocalBox:
-.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Preview -JoinDomain `
+.\04-bicep-automation\Deploy-BicepVM.ps1 -Action Preview -JoinDomain `
     -LocalAdminCredential $localAdmin -DomainCredential $joiner
-.\03a-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -JoinDomain `
+.\04-bicep-automation\Deploy-BicepVM.ps1 -Action Deploy -JoinDomain `
     -LocalAdminCredential $localAdmin -DomainCredential $joiner
 ```
 
@@ -126,7 +131,7 @@ $d.Outputs | ConvertTo-Json -Depth 10
 Missing or empty expected outputs now cause an explicit error after deployment;
 inspect that existing deployment rather than treating this as a failed VM creation.
 
-Return to [managed VM lifecycle](../03-local-vm-lifecycle/README.md) to inspect
+Continue to [managed VM lifecycle](../05-local-vm-lifecycle/README.md) to inspect
 the ARM ID and show API-driven Start/Stop. Do not discover or save a Hyper-V ID.
 
 ### Mapping this to actual disconnected operations
@@ -147,7 +152,7 @@ disconnected extension support. Validate the specific handler, agent, local
 extension delivery and resource API against the appliance release before claiming
 the same domain join deployment works offline.
 
-## Deployment-time AD join (10 minutes)
+## Deployment-time AD join (9 minutes)
 
 The primary path is now the Bicep deployment's `-JoinDomain` switch, based on the
 [Microsoft Azure Local VM/domain join quickstart](https://github.com/Azure/azure-quickstart-templates/tree/master/quickstarts/microsoft.azurestackhci/vm-windows-disks-and-adjoin).
@@ -176,6 +181,19 @@ This is **not** an Azure IaaS `Microsoft.Compute/virtualMachines` resource.
   After reboot, verify domain membership, secure channel and exact OU placement
   from the guest/AD administration tools; extension success alone does not prove
   application recovery or replace those checks.
+
+### Recorded guest computer placement
+
+![AD Users and Computers showing AZLBICEP01 under AzL-VMs and the demo OU](../_images/VM%20-%20Bicep%20VM%20in%20AD.png)
+
+The directory tree shows **`AZLBICEP01`** beneath
+`jumpstart.local > AzL-VMs > demo`, matching the intended separation of disposable
+guest computer accounts from infrastructure. It shows account presence/OU
+placement, not the guest's current domain membership, healthy secure channel
+or successful reboot. Verify those separately and record the actual object GUID.
+Use your configured domain/OU rather than copying these recorded lab values.
+The object remains a [manual cleanup target](../10-scoped-cleanup/README.md#b-ad-computer-object-manual-after-the-vm-is-gone)
+after VM deletion; this capture is **not** removal evidence.
 
 ### Your already-created VM
 
@@ -252,21 +270,21 @@ trusted TLS certificate; the pre-join guest DNS name need not use the AD suffix.
 
 ```powershell
 $joiner = Get-Credential -UserName $c.DomainJoin.Username -Message 'Delegated local AD joiner'
-.\03a-bicep-automation\Join-BicepVMDomain.ps1 -Action Join -WhatIf
-.\03a-bicep-automation\Join-BicepVMDomain.ps1 -Action Join `
+.\04-bicep-automation\Join-BicepVMDomain.ps1 -Action Join -WhatIf
+.\04-bicep-automation\Join-BicepVMDomain.ps1 -Action Join `
     -LocalAdminCredential $localAdmin -DomainCredential $joiner
 # Wait for the scheduled guest reboot and first boot completion:
-.\03a-bicep-automation\Join-BicepVMDomain.ps1 -Action Verify `
+.\04-bicep-automation\Join-BicepVMDomain.ps1 -Action Verify `
     -LocalAdminCredential $localAdmin -DomainCredential $joiner
 ```
 
 For a shell with **no direct AD access**, add the switch to both operations:
 
 ```powershell
-.\03a-bicep-automation\Join-BicepVMDomain.ps1 -Action Join -SkipDirectoryChecks `
+.\04-bicep-automation\Join-BicepVMDomain.ps1 -Action Join -SkipDirectoryChecks `
     -LocalAdminCredential $localAdmin -DomainCredential $joiner
 # After the guest reboot:
-.\03a-bicep-automation\Join-BicepVMDomain.ps1 -Action Verify -SkipDirectoryChecks `
+.\04-bicep-automation\Join-BicepVMDomain.ps1 -Action Verify -SkipDirectoryChecks `
     -LocalAdminCredential $localAdmin -DomainCredential $joiner
 ```
 
@@ -291,14 +309,22 @@ infrastructure provisioning feature. For larger automation, use the platform's
 release-supported guest-configuration/extension mechanism or your approved
 configuration manager. Do not present Hyper-V PowerShell Direct as the platform.
 
-## Cleanup / evidence (5 minutes)
+## Cleanup / evidence (4 minutes)
 
-Section 06 deletes the managed VM/NIC and provider-owned storage with the
+Section 10 deletes the managed VM/NIC and provider-owned storage with the
 disposable RG. Shared platform resources stay outside the RG.
-The guest's AD computer account is external: after confirming deletion, have the
-delegated AD admin remove only that stale account from the configured OU.
-No OU, joiner, domain or shared image is deleted. Close the credential-holding
-process afterward; never export credentials or log deployment inputs.
+The guest's AD computer account is external: after confirming VM deletion,
+have the delegated AD admin remove the **demo-created** computer
+**`BicepVM.ComputerName`** (default **`azlbicep01`**, sAMAccountName
+**`azlbicep01$`**) from **`DomainJoin.OUPath`**, not the ARM name `azldemo-bicep`.
+Record the actual AD object GUID, DNS hostname and guest IP before cleanup;
+preserve a preexisting/reused computer account. Also check the guest's stale
+A/AAAA/PTR records and any demo-created reservation.
+Follow [the exact AD/DNS and external cleanup checklist](../10-scoped-cleanup/README.md#local-and-external-cleanup-checklist)
+for manual steps and verification. No OU, joiner, domain, GPO or shared image is
+deleted. Close the credential-holding process after the remaining verification;
+never export credentials or log deployment inputs.
 
-Screenshots: Bicep resource references, ARM what-if, portal resource/deployment,
-guest AD computer placement and post-reboot verification, with secrets redacted.
+Still to capture: Bicep resource references, ARM what-if, post-reboot guest
+domain/secure-channel verification and AD object absence after cleanup. The
+recorded AD tree above covers account placement only; redact secrets in all evidence.

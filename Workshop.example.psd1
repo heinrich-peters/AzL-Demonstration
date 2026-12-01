@@ -56,7 +56,7 @@
         # Uses ControlPlane.SubscriptionId. Never put this cluster in DemoResourceGroup.
     }
 
-    # See 05-local-kubernetes/README.md: "Find the Kubernetes and image values".
+    # See 09-local-kubernetes/README.md: "Find the Kubernetes and image values".
     # Existing AKS workload cluster: direct API by default.
     # Opt in only for an ONLINE LocalBox demo using a running localhost proxy.
     # Not supported with ControlPlane.Mode = 'Disconnected'.

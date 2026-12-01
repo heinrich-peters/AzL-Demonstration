@@ -1,4 +1,4 @@
-# 05a - Azure Update Manager (20 minutes; ONLINE comparison)
+# 07 - Azure Update Manager (20 minutes; ONLINE comparison)
 
 ## Purpose and boundaries (3 minutes)
 

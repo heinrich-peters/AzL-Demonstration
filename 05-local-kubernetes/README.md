@@ -14,8 +14,10 @@ kubectl            -> namespace azldemo-workload (demo application changes only)
 Kubernetes control-plane/worker VMs run on Azure Local, not regular cloud AKS.
 LocalBox still uses public ARM as its online management plane. A real disconnected
 installation uses its local ARM; the chosen kubeconfig must reach the workload
-cluster's direct local HTTPS API. Selecting disconnected mode does not install
-a control plane or make Entra refresh/proxy access offline.
+cluster's direct local HTTPS API for disconnected claims. An explicit
+LocalBox-only proxy option supports an **online** application demonstration.
+Selecting disconnected mode does not install a control plane or make Entra
+refresh/proxy access offline.
 
 **Cleanup deletes the demo namespace and everything inside it, not AKS.**
 No cluster-scoped Kubernetes objects, cluster extensions, node-pool changes,
@@ -54,7 +56,7 @@ Before the workshop:
   applications. Reuse an operator-provided kubeconfig/credentials; do not grant
   cluster-admin or change shared authorization for the demonstration.
 - Set explicit `KubeconfigPath` and `KubeContext` for **localbox-aks**. Compare the
-  direct API endpoint with the operator's cluster details; context names alone
+  selected endpoint with the operator's cluster details; context names alone
   do not prove cluster identity. Do not merge demo credentials into a shared
   default kubeconfig.
 - Use the release-supported credential workflow if credentials must be retrieved.
@@ -63,9 +65,10 @@ Before the workshop:
   Protect it with user-only ACLs. If created solely for this demo, record its
   exact path and remove it after the last cluster verification; retain preexisting
   kubeconfigs unchanged.
-- The application helper rejects loopback Arc proxies, non-HTTPS endpoints and
-  external authentication plugins. Have the operator provide approved direct
-  credentials; do not weaken cluster policy or TLS checks to bypass a rejection.
+- By default, the application helper rejects loopback Arc proxies, non-HTTPS
+  endpoints and external authentication plugins. Use approved direct credentials
+  for disconnected claims, or the explicit online proxy option below for LocalBox.
+  Do not weaken cluster policy or TLS checks to bypass a rejection.
 - Confirm healthy nodes and spare capacity for 1-3 tiny Linux application replicas.
   Do not enable/change the autoscaler or add nodes just for this demo. If capacity
   is insufficient, reduce application replicas or use recorded evidence.
@@ -83,6 +86,169 @@ Do not run the optional image-mirroring helper as part of this shared-cluster
 use case or alter node trust, cluster-wide pull secrets or a registry's settings.
 If you separately prepare a new image, record it for operator-managed cleanup;
 never delete a shared image/digest as part of namespace cleanup.
+
+### Find the Kubernetes and image values
+
+These are environment-specific values, **not additional Azure resources created
+by the demo**. Run the following from the computer that will run the workshop
+scripts, with the repository as the current directory. If that computer is
+outside the lab, direct access needs approved routing/DNS to the Kubernetes API;
+the online proxy option below is an alternative for LocalBox. Nodes separately
+need access to the registry; a working Azure Portal session alone provides
+neither connection.
+
+#### 1. KubeconfigPath and KubeContext
+
+Obtain an approved kubeconfig for **localbox-aks** from its operator and save it
+outside this repository, for example `C:\LocalBox\workshop.kubeconfig`. It
+contains credentials: do not commit it, paste its contents into tickets or use
+`kubectl config view --raw` for screenshots. Only use a trusted kubeconfig.
+If you need to retrieve one yourself, first check
+`az aksarc get-credentials --help` for your installed release and have the
+operator confirm the authentication mode/output-file options. Use the existing
+AKS RG, explicit subscription and a dedicated file, not your default kubeconfig.
+
+List the contexts **in that file**, without changing the current context:
+
+```powershell
+$kubeconfig = 'C:\LocalBox\workshop.kubeconfig'
+kubectl --kubeconfig $kubeconfig config get-contexts
+```
+
+Copy the exact value from the **NAME** column into `KubeContext`. It might be
+`localbox-aks`, but can have another name; the Azure resource name, CLUSTER column
+and USER column are not necessarily the context name.
+
+Check your selected context explicitly:
+
+```powershell
+$context = '<NAME-from-get-contexts>'
+kubectl --kubeconfig $kubeconfig --context $context config view --minify `
+    -o 'jsonpath={.clusters[0].cluster.server}'
+kubectl --kubeconfig $kubeconfig --context $context get nodes -o wide --request-timeout=15s
+```
+
+Compare the HTTPS API address and nodes with the operator's cluster details.
+By default the helper rejects localhost/Arc proxy endpoints and
+`exec`/`auth-provider` credentials that depend on external authentication.
+Request approved direct credentials for disconnected access, or explicitly
+select the online proxy option below; do not strip authentication settings or
+bypass TLS.
+A timeout usually requires checking lab routing/DNS/firewalls; Unauthorized or
+Forbidden requires checking credentials/permissions with the operator.
+`GuestConnectionUri` is unrelated: it is the optional Windows VM WinRM endpoint,
+not the Kubernetes API.
+
+##### Online LocalBox alternative: use your existing local proxy
+
+If you need the local proxy, keep `ControlPlane.Mode = 'LocalBoxConnected'`
+and add this **top-level** setting to your private configuration:
+
+```powershell
+AllowLocalKubeProxy = $true
+KubeconfigPath = 'C:\LocalBox\workshop.kubeconfig'
+KubeContext = 'localbox-aks' # Use the actual NAME from your file.
+```
+
+Start your approved proxy for **localbox-aks** in a separate terminal and leave
+it running through readiness, deployment, verification and namespace cleanup.
+For an Arc Cluster Connect proxy, check `az connectedk8s proxy --help` for your
+installed version and select the existing cluster RG/subscription explicitly.
+Do not install extensions or change shared authorization just for this demo.
+Use the kubeconfig/context produced by that proxy; exporting an existing
+proxy configuration preserves its localhost address and is valid for this mode.
+If the proxy restarts with a different endpoint/token, refresh the dedicated
+configuration before retrying.
+
+The opt-in permits HTTP or HTTPS **only on loopback addresses** such as
+`127.0.0.1`, `localhost` or `::1`; remote endpoints still require HTTPS. Existing
+authentication plugins are permitted for the loopback proxy, so their installed
+tools/login may also be required. Do not expose the proxy on other interfaces
+or disable TLS validation. The helper prints an **ONLINE LocalBox** warning.
+
+This changes only the client access path: it does not relocate AKS or the
+application to cloud AKS. Arc proxy access can depend on Azure connectivity/
+authentication and is **not a disconnected-access demonstration**. Proxy mode
+is rejected when `ControlPlane.Mode = 'Disconnected'`.
+
+Retry with the proxy running:
+
+```powershell
+.\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM
+```
+
+#### 2. LocalRegistry
+
+Ask the operator which **existing registry** the Linux worker nodes can resolve,
+reach and trust without internet access. Neither this repository nor the
+presence of `localbox-aks` guarantees that a registry has been installed.
+`registry.lab.example:5000` is only a placeholder.
+
+Set only the registry hostname and optional port, for example
+`registry.example.internal:5000`: no `https://`, trailing slash or repository.
+This is not the Kubernetes API address, Azure Local cluster name or a directory
+on the jumpbox. The registry must already contain the selected image, have
+trusted TLS and allow node pulls. Use the namespace-local secret procedure below
+if authentication is required. Do not configure an insecure registry, change
+shared node trust or deploy a new registry during the use case.
+
+If no suitable registry/image exists, image staging is a separate operator
+prerequisite. Do not substitute Docker Hub/ACR internet pulls and call the result
+disconnected.
+
+#### 3. ContainerImage
+
+Obtain an approved **Linux nginx-compatible** image from that registry: it must
+listen on port 80 and serve `/usr/share/nginx/html`. An arbitrary system image
+already used by AKS will not work for this application. Confirm that it supports
+the worker nodes' OS/architecture.
+
+The required format is:
+
+```text
+<LocalRegistry>/<repository>@sha256:<64 lowercase hexadecimal characters>
+```
+
+For example, the repository could be `azldemo/web`; it need not have that name
+when reusing an existing approved image. Obtain the manifest digest from the
+registry's UI/tooling or ask the operator for the full destination reference.
+Do not use a tag alone, a Docker image ID or an unrelated source registry digest.
+
+If Docker is already available on a preparation client with registry access,
+you can inspect an existing approved tag without pushing or changing the cluster:
+
+```powershell
+$candidate = '<registry-host:port>/<approved-repository>:<approved-tag>'
+docker pull $candidate
+if ($LASTEXITCODE -ne 0) { throw 'Image pull failed; resolve registry access before continuing.' }
+docker image inspect $candidate --format '{{json .RepoDigests}}'
+if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the image digest.' }
+```
+
+Choose the RepoDigest matching the **destination registry and repository**.
+Docker/login is optional preparation tooling, not required by the Kubernetes
+demo itself. Handle credentials through approved tooling, not this config or
+command-line passwords. A successful client pull does not prove node access;
+the application rollout must also succeed. For mixed-architecture nodes, have
+the operator confirm a suitable multi-platform digest.
+
+The optional [image-copy helper](Copy-WorkshopImage.ps1) is only for separately
+approved **online preparation**: it pulls a reviewed digest-pinned source and
+pushes `azldemo/web:workshop` into an existing registry, then prints the local
+digest reference. It does not create/configure a registry. Do not run it during
+the shared-cluster use case; any newly staged image needs operator-managed
+cleanup, not namespace cleanup.
+
+After replacing the placeholders in your private config, verify:
+
+```powershell
+.\00-readiness\Test-WorkshopReadiness.ps1 -SkipVM
+.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
+```
+
+Readiness checks the cluster/API; WhatIf checks the application target and image
+reference format, **not registry availability or pull permissions**. The later
+real Deploy and successful rollout verify that nodes can run the image.
 
 ### Optional namespace-local private pull credentials
 
@@ -252,7 +418,10 @@ DNS and Arc services, not the demo's namespace-local `web` ClusterIP Service.
    a connection/authorization error is not proof of absence. Compare node pools
    and other preexisting workloads with their pre-demo state.
 
-4. Close demo terminals holding credentials. If you created a **dedicated** local
+4. If you started a dedicated proxy for this demo, stop it with **Ctrl+C** only
+   after namespace cleanup and final verification. Leave preexisting/shared
+   proxy sessions untouched. Close demo terminals holding credentials.
+   If you created a **dedicated** local
    kubeconfig for this demonstration, remove that exact recorded file now using
    `Remove-Item -LiteralPath '<exact-demo-only-kubeconfig-path>'`; do not delete or
    edit a preexisting/shared kubeconfig. No registry image or Azure resources were

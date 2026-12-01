@@ -55,6 +55,9 @@ claiming a live disconnected demonstration.
 - Prepare Kubernetes credentials through the control plane. The application
   API uses an explicit kubeconfig/context; credentials must work locally for
   disconnected claims. Do not present an Entra token or public Arc proxy as offline.
+  For an online LocalBox rehearsal through a running local proxy, explicitly set
+  `AllowLocalKubeProxy = $true`; see the [AKS proxy setup](../05-local-kubernetes/README.md#online-localbox-alternative-use-your-existing-local-proxy).
+  This opt-in is rejected in Disconnected mode.
 - For deployment-time AD join, prepare an existing OU, delegated joiner and guest
   AD/DNS connectivity. `Deploy-BicepVM.ps1 -JoinDomain` enables guest management
   and deploys the domain join extension; the client needs neither RSAT, direct AD
@@ -155,7 +158,9 @@ Do not use the operator subscription for attendee workload provisioning.
       `GracefulStopSupported` only for confirmed release >= 2604; earlier stop
       commands may power off rather than gracefully shut down.
 - [ ] Existing localbox-aks and node pools inspected read-only through `az aksarc`.
-- [ ] Application uses that existing cluster's direct API and only its dedicated demo namespace.
+- [ ] Application uses that existing cluster and only its dedicated demo namespace;
+      access is direct for disconnected claims, or explicitly labelled online
+      when using the LocalBox loopback proxy option.
 - [ ] Namespace deletion verified; localbox-aks, node pools and infrastructure RG preserved.
 - [ ] AD join/reboot/verification rehearsed; no password in config or screenshots.
 - [ ] Cleanup inventory contains only disposable resources; shared assets protected.

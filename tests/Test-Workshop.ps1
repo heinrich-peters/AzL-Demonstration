@@ -910,6 +910,45 @@ try {
         $state.ExternalAuth = $true
         Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'external authentication plugin'
     }
+    foreach ($server in 'http://127.0.0.1:47011', 'https://localhost:47011', 'https://[::1]:47011') {
+        Invoke-Case "LocalBox Kubernetes permits an explicitly enabled loopback proxy: $server" {
+            Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    AllowLocalKubeProxy = `$true`n    KubeContext ="))
+            $state.Server = $server
+            $state.ExternalAuth = $true
+            & $readiness -ConfigPath $configPath -SkipVM -WarningVariable proxyWarnings
+            Assert-True (($proxyWarnings -join ' ') -like '*ONLINE LocalBox*') 'Proxy access was not labelled as online.'
+            Assert-True (@($state.Calls | Where-Object { $_ -contains 'get' -and $_ -contains 'nodes' }).Count -eq 1) 'Proxy readiness did not probe the cluster.'
+            Assert-True ($state.Writes.Count -eq 0) 'Proxy readiness changed infrastructure.'
+        }
+    }
+    Invoke-Case 'Disconnected Kubernetes rejects the proxy opt-in' {
+        Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'").
+            Replace("    KubeContext =", "    AllowLocalKubeProxy = `$true`n    KubeContext ="))
+        $state.Server = 'http://127.0.0.1:47011'
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Deploy } 'only supported in LocalBoxConnected'
+        Assert-True ($state.Calls.Count -eq 1) 'Disconnected proxy opt-in allowed workload access.'
+    }
+    Invoke-Case 'Proxy opt-in does not allow remote plain HTTP endpoints' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    AllowLocalKubeProxy = `$true`n    KubeContext ="))
+        $state.Server = 'http://10.10.0.10:47011'
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Deploy } 'direct local HTTPS'
+    }
+    Invoke-Case 'Proxy opt-in does not relax direct API authentication requirements' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    AllowLocalKubeProxy = `$true`n    KubeContext ="))
+        $state.ExternalAuth = $true
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'external authentication plugin'
+    }
+    Invoke-Case 'Proxy opt-in rejects a string instead of a Boolean' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    AllowLocalKubeProxy = 'false'`n    KubeContext ="))
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'must be a Boolean'
+    }
+    Invoke-Case 'Proxy cleanup verifies namespace absence without changing AKS infrastructure' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    AllowLocalKubeProxy = `$true`n    KubeContext ="))
+        $state.Server = 'http://127.0.0.1:47011'
+        & $kubernetes -ConfigPath $configPath -Action Remove -Confirm:$false
+        Assert-True ($state.Namespace -eq '' -and $state.AzCalls.Count -eq 0) 'Proxy cleanup failed or contacted infrastructure management.'
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'delete' }).Count -eq 1) 'Expected only namespace deletion.'
+    }
     Invoke-Case 'Kubernetes propagates native command failures' {
         $state.KubeFail = $true
         Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'kubectl failed (7)'

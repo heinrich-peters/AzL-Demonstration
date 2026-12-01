@@ -56,10 +56,19 @@
         # Uses ControlPlane.SubscriptionId. Never put this cluster in DemoResourceGroup.
     }
 
-    # Existing AKS workload cluster: direct API, not an Arc proxy context.
+    # See 05-local-kubernetes/README.md: "Find the Kubernetes and image values".
+    # Existing AKS workload cluster: direct API by default.
+    # Opt in only for an ONLINE LocalBox demo using a running localhost proxy.
+    # Not supported with ControlPlane.Mode = 'Disconnected'.
+    AllowLocalKubeProxy = $false
+    # Path on the computer running these scripts; obtain an approved kubeconfig first.
     KubeconfigPath = 'C:\LocalBox\workshop.kubeconfig'
+    # Exact NAME from: kubectl --kubeconfig <path> config get-contexts
     KubeContext = 'REPLACE-WITH-EXPLICIT-WORKLOAD-CONTEXT'
+    # Existing registry hostname[:port], without https:// or a repository path.
+    # Example only: LocalBox/AKS does not automatically provide this registry.
     LocalRegistry = 'registry.lab.example:5000'
-    # Copy the digest reference printed by Copy-WorkshopImage.ps1.
+    # Approved nginx-compatible Linux image already available in that registry.
+    # Use its destination RepoDigest; Copy-WorkshopImage.ps1 is optional operator preparation.
     ContainerImage = 'registry.lab.example:5000/azldemo/web@sha256:REPLACE-WITH-DIGEST'
 }

@@ -90,13 +90,27 @@ function Assert-WorkshopKubeTarget {
     if (@($view['clusters']).Count -ne 1 -or @($view['users']).Count -ne 1) {
         throw 'Expected one cluster and user in the explicitly selected Kubernetes context.'
     }
+    $allowLocalProxy = $false
+    if ($Config.ContainsKey('AllowLocalKubeProxy')) {
+        if ($Config.AllowLocalKubeProxy -isnot [bool]) {
+            throw 'AllowLocalKubeProxy must be a Boolean ($true or $false).'
+        }
+        $allowLocalProxy = $Config.AllowLocalKubeProxy
+    }
+    if ($allowLocalProxy -and $Config.ControlPlane.Mode -ne 'LocalBoxConnected') {
+        throw 'AllowLocalKubeProxy is only supported in LocalBoxConnected mode, not Disconnected mode.'
+    }
     $server = [uri]$view['clusters'][0]['cluster']['server']
-    if ($server.Scheme -ne 'https' -or $server.IsLoopback) {
-        throw 'Use the direct local HTTPS API endpoint, not a localhost Arc proxy.'
+    $usingLocalProxy = $allowLocalProxy -and $server.IsLoopback -and $server.Scheme -in @('http', 'https')
+    if (-not $usingLocalProxy -and ($server.Scheme -ne 'https' -or $server.IsLoopback)) {
+        throw 'Use the direct local HTTPS API endpoint, not a localhost Arc proxy. For an ONLINE LocalBox proxy demo only, set AllowLocalKubeProxy = $true.'
     }
     $user = $view['users'][0]['user']
-    if ($user.ContainsKey('exec') -or $user.ContainsKey('auth-provider')) {
+    if (-not $usingLocalProxy -and ($user.ContainsKey('exec') -or $user.ContainsKey('auth-provider'))) {
         throw 'This demo requires pre-provisioned offline credentials, not an external authentication plugin.'
+    }
+    if ($usingLocalProxy) {
+        Write-Warning 'ONLINE LocalBox Kubernetes access through a loopback proxy. Keep the authenticated proxy running; this is not proof of disconnected access.'
     }
     Write-Host "Explicit Kubernetes target: $($Config.KubeContext) -> $server"
 }

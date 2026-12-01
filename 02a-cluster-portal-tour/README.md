@@ -157,6 +157,14 @@ these are not evidence of applied policy.
    pools or delete the service. If it is unavailable, stop and resolve access/
    health with the operator; no replacement cluster is created by the workshop.
 
+![Azure Local cluster Kubernetes inventory showing existing localbox-aks](../_images/AKS%20-%20AzL%20Overview.png)
+
+**Recorded online cluster inventory:** the Azure Local resource lists
+`localbox-aks` as a connected Arc Kubernetes resource. This is the cluster's
+Kubernetes inventory blade, not its main host/capacity Overview. The
+[AKS chapter](../05-local-kubernetes/README.md#recorded-existing-cluster-and-node-pools)
+shows the workload cluster details and existing pool without changing them.
+
 **Screenshots to capture:** managed VM inventory, the demo VM/Arc machine details,
 and actual AKS cluster overview/node pools or clearly labelled "not yet deployed"
 evidence.

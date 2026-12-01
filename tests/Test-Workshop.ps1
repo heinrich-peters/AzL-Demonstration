@@ -95,6 +95,7 @@ function Invoke-Case {
     $state['PowerStuck'] = $false
     $state['ManagedTags'] = $true
     $state['AKSState'] = 'Succeeded'
+    $state['AKSShape'] = 'Nested'
     $state['WrongAKSId'] = $false
     $state['NamespaceDeleteStuck'] = $false
     $state['SessionClosed'] = $false
@@ -341,7 +342,16 @@ function az {
             @{}
         }
         'stack-hci-vm restart *' { $state.Writes.Add('ManagedVM:Restart'); @{} }
-        'aksarc show *' { @{ provisioningState = $state.AKSState } }
+        'aksarc show *' {
+            switch ($state.AKSShape) {
+                'Nested' { @{ properties = @{ provisioningState = $state.AKSState } } }
+                'Flat' { @{ provisioningState = $state.AKSState } }
+                'Missing' { @{ properties = @{ kubernetesVersion = '1.34.4' } } }
+                'NullProperties' { @{ properties = $null } }
+                'EmptyResponse' { $null }
+                default { throw "Unexpected AKS mock shape: $($state.AKSShape)" }
+            }
+        }
         'aksarc nodepool list' { @(@{ name = 'nodepool1' }) }
         default { throw "Unexpected Azure CLI route: $route" }
     }
@@ -672,6 +682,25 @@ try {
     Invoke-Case 'Existing AKS does not accept a failed provisioning state' {
         $state.AKSState = 'Failed'
         Assert-Throws { & $aksAction -ConfigPath $configPath } 'not successfully provisioned'
+    }
+    Invoke-Case 'Existing AKS accepts the flattened CLI provisioning state layout' {
+        $state.AKSShape = 'Flat'
+        $cluster = Get-WorkshopExistingAKS (Read-WorkshopConfig $configPath)
+        Assert-True ($cluster['provisioningState'] -eq 'Succeeded') 'Flattened cluster response was not preserved.'
+        Assert-True ($state.Writes.Count -eq 0) 'Status inspection changed the cluster.'
+    }
+    foreach ($shape in 'Missing', 'NullProperties', 'EmptyResponse') {
+        Invoke-Case "Existing AKS reports absent provisioning state: $shape" {
+            $state.AKSShape = $shape
+            Assert-Throws { & $readiness -ConfigPath $configPath -SkipVM } 'AKS response has no provisioning state'
+            Assert-True ($state.Calls.Count -eq 0 -and $state.Writes.Count -eq 0) 'Unknown provisioning state allowed Kubernetes probes or writes.'
+        }
+    }
+    foreach ($status in @($null, '')) {
+        Invoke-Case "Existing AKS rejects an empty nested provisioning state: '$status'" {
+            $state.AKSState = $status
+            Assert-Throws { & $aksAction -ConfigPath $configPath } 'AKS response has no provisioning state'
+        }
     }
     Invoke-Case 'Existing AKS requires its explicit infrastructure RG' {
         Set-Content $configPath -Value ($template.Replace("        ResourceGroup = 'rg-azurelocal-cluster-KEEP'", ''))

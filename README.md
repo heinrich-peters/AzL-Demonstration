@@ -44,6 +44,21 @@ and AD groups**. Entra RBAC remains an explicitly online comparison. Management
 groups across disconnected subscriptions and full public-Azure feature parity
 must not be promised.
 
+<details>
+<summary>Illustrative Azure / Azure Local connected / disconnected comparison</summary>
+
+![Illustrative service comparison across Azure and Azure Local operating modes](_images/Az%20vs.%20AzL%20vs.%20AzLD.png)
+
+**Discussion aid, not a supported-service matrix.** This supplied diagram has
+asterisks without their accompanying legend and no source/release information
+in the image. Some labels, including Update Manager in the disconnected row,
+need service-specific scope clarification. Do not infer that the public Azure
+service works offline, that preview/roadmap features are generally available,
+or that all depicted services are installed in LocalBox. Use the documented
+boundaries above and the selected release's support matrix for commitments.
+
+</details>
+
 ## Agenda
 
 | Folder / use case | Minutes | Outcome |
@@ -93,8 +108,9 @@ do not start a platform upgrade or wait for guest patch installation live.
    configure a cloud, sign in, disable TLS validation or fall back to public Azure.
    The public portal/RBAC/storage sandbox and Az PowerShell Bicep wrapper are
    **LocalBox/public-Azure demonstrations**, not appliance deployment tooling.
-5. Add screenshots beside each folder's README later. Capture the endpoint/cloud,
-   resource scope and release; label online stand-ins and recorded evidence.
+5. Add remaining screenshots to `_images` and embed them in the matching chapter.
+   Capture the endpoint/cloud, resource scope and release; label online stand-ins
+   and recorded evidence. Use the capture checklist below.
 
 ```powershell
 Copy-Item .\Workshop.example.psd1 .\Workshop.local.psd1
@@ -116,6 +132,33 @@ trusted HTTPS remoting. No workshop script requires nested-host administrator
 access or uses native Hyper-V creation/lifecycle commands.
 Live appliance behavior must be rehearsed against the selected release: static
 tests are not proof that this LocalBox contains a disconnected control plane.
+
+## Recommended screenshots still missing
+
+The supplied images cover portal hierarchy, RBAC group assignments, VM creation/
+deployment, NSG forms, existing AKS inventory/system resources and Update Manager's
+machine inventory. They do **not** yet cover the following evidence.
+Capture actual results rather than relabelling a form or pre-demo baseline.
+
+| Priority | Chapter | Recommended capture |
+| --- | --- | --- |
+| High | [Cluster tour](02a-cluster-portal-tour/README.md) | **Configured VM image inventory** and selected Windows image details/status; no existing image shows the available image catalogue |
+| High | [Cluster tour](02a-cluster-portal-tour/README.md) | Azure Local main Overview with solution version/health, two-host inventory/capacity, custom location/resource bridge and selected storage path |
+| High | [Networking](04-local-networking/README.md) | Actual logical-network subnet/IP pool/DNS/gateway; managed NIC reference and **applied NSG association/rules**, not creation-form selections |
+| High | [RBAC](02-entra-rbac/README.md) | Demo-user no-access baseline; actual PIM eligible membership and completed activation; Reader write denial versus Contributor success |
+| High | [AKS application](05-local-kubernetes/README.md) | `azldemo-workload` ownership label; `web` deployment/pods/Service with 1 then 3 ready replicas and local-registry image; served demo page |
+| High | [AKS cleanup](05-local-kubernetes/README.md) | Fresh namespace absence after Remove **and** preserved localbox-aks/node pools; existing namespace baseline is not cleanup evidence |
+| High | [Scoped cleanup](06-scoped-cleanup/README.md) | Current sandbox inventory/WhatIf and verified RG absence after deletion; existing screenshot only shows confirmation before deletion |
+| Medium | [Bicep/AD](03a-bicep-automation/README.md) | ARM Preview/what-if and post-reboot guest domain/healthy secure channel plus AD computer OU; extension provisioning success alone does not verify these |
+| Medium | [VM lifecycle](03-local-vm-lifecycle/README.md) | Managed demo VM detail/ARM scope and verified Stopped then Running state; existing inventory shows the Bicep VM as Accepted |
+| Medium | [Update Manager](05a-update-manager/README.md) | **Azure Local** solution-update inventory/details/history; completed guest assessment and prepared maintenance window/history; existing Machines view shows assessment in progress |
+| Medium | [Portal/landing zones](01-portal-and-landing-zones/README.md) | LocalBox outer hosting RG, separate sandbox inventory/tags, directory/subscription filtering and admin-versus-limited-user comparison |
+| Medium | [Readiness](00-readiness/README.md) | Successful tool/endpoint readiness output and verified CLI cloud/ARM target, with identifiers redacted |
+| Optional | [Architecture](02a-cluster-portal-tour/README.md) | Labelled LocalBox outer/nested topology; documented source/release/legend for the service comparison and confirmation of actual Network Controller topology |
+
+Review all images for sensitive identifiers before sharing. Add capture dates
+and release/context captions. Only add local disconnected portal evidence if that
+control plane is actually deployed; public Azure screenshots cannot substitute.
 
 ## Authoritative references
 

@@ -41,6 +41,15 @@ Microsoft Entra tenant: identity directory (not an AD DS domain)
 
 ## Live walkthrough (12 minutes)
 
+### Recorded management-group and subscription hierarchy
+
+![Public Azure management groups with separate Management and Sandbox subscriptions](../_images/Portal-ManagementGroups%2BSubscriptions.png)
+
+This **online Azure Portal** capture illustrates a tenant root, separate
+management groups and their subscriptions. Use it to explain inherited governance
+and platform-versus-sandbox separation. RGs/resources are not shown, and this is
+not evidence of management-group support in disconnected operations.
+
 1. Open the public portal and show directory/subscription filtering.
 2. Show the existing LocalBox RG **read-only**: the outer VM and Azure resources
    are the lab hosting layer. Distinguish that from nested Azure Local guests.

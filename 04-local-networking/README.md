@@ -67,6 +67,17 @@ Enabling SDN infrastructure alone does not demonstrate tenant isolation or prove
 every VM NIC uses an overlay. If no tenant network is configured, keep this part
 architectural. Do not improvise Network Controller, gateway, switch or ACL changes.
 
+### Network Controller architecture reference
+
+![Conceptual Network Controller on Failover Cluster architecture marked Preview](../_images/network-controller-architecture.png)
+
+The supplied diagram is explicitly labelled **Preview**. It illustrates the
+management policy path through Network Controller, host agents and the virtual
+filtering platform, separate from guest traffic. It is not a capture of this
+LocalBox's configured SDN architecture or evidence that this preview topology is
+deployed/supported on the selected release. Confirm the actual deployment before
+mapping the diagram to the lab; do not reconfigure hosts to match it.
+
 ## Acceptance / reset (5 minutes)
 
 The managed NIC references the intended logical network and the guest application

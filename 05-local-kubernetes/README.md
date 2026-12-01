@@ -41,6 +41,13 @@ select/authenticate that tenant, subscription and CLI cloud explicitly.
 Creation parameters such as SSH key, Kubernetes version and node count are no
 longer used.
 
+Readiness accepts the AKS provisioning state under `properties.provisioningState`
+or the CLI's flattened `provisioningState` layout. Both require `Succeeded`.
+If the state is missing, inspect `az aksarc show --name localbox-aks
+--resource-group <existing-Azure-Local-cluster-RG> --subscription <subscription-id>`
+and `az extension show --name aksarc` in the configured CLI cloud; a missing
+state is not treated as a healthy cluster. Inspection does not change AKS.
+
 Before the workshop:
 
 - Obtain permission to inspect this existing AKS service and deploy namespaced
@@ -123,6 +130,33 @@ Compare read-only infrastructure details with Kubernetes nodes. Node scaling
 would change shared infrastructure, so demonstrate **application replicas** below
 instead. Never operate the backing worker VMs manually.
 
+### Recorded existing cluster and node pools
+
+![Existing localbox-aks overview with Azure Local infrastructure and parent cluster](../_images/AKS%20-%20Overveiw.png)
+
+The online overview identifies **Azure Local** infrastructure and a **Workload**
+distribution, with connected status, successful current state, parent cluster,
+logical network and Kubernetes version. These are recorded values, not the
+current state or proof of disconnected API access. The resource group's spelling
+shown here can help populate `AKS.ResourceGroup`; confirm it in your own context.
+Do not use the Delete button visible in this capture.
+
+![Existing AKS node pool with four nodes and an open update form](../_images/AKS%20-%20Node%20Pools.png)
+
+This capture shows a four-node pool and an **Update node pool** form, not a
+completed scaling operation. Inspect only; close the form without saving.
+The overview's total node count and one pool's worker count can differ; verify
+node roles rather than assuming every reported node is a workload worker.
+
+### Recorded pre-demo namespace baseline
+
+![Existing Kubernetes system and Arc namespaces before the demo](../_images/AKS%20-%20NameSpaces.png)
+
+The listed namespaces are preexisting platform/shared namespaces.
+`azldemo-workload` is not present in this capture: it is useful as a **baseline**,
+not proof that a later demo was successfully cleaned up. Preserve every listed
+namespace and capture a fresh post-cleanup result after running Remove.
+
 ## Part B - Deploy, inspect and scale the application (15 minutes)
 
 ```powershell
@@ -150,6 +184,43 @@ kubectl --kubeconfig $c.KubeconfigPath --context $c.KubeContext `
 Expected: "Azure Local - local workload", ready pods on the existing AKS nodes,
 and the approved local image reference. For pull failures inspect namespace
 events and existing registry access; never download a public fallback silently.
+
+### Optional background: existing Kubernetes resources
+
+<details>
+<summary>Recorded shared platform workloads and services (read-only reference)</summary>
+
+These online portal captures show **system/Arc components, not the demo web
+application**. Do not edit, scale or delete them. During the live application
+demo, filter to `azldemo-workload`; that view still needs its own screenshots.
+
+**Deployments** maintain desired pod replicas. The capture shows platform
+deployments in shared namespaces, not the demo's `web` deployment.
+
+![Existing system and Arc deployments](../_images/AKS%20-%20Workloads%20-%20Deployments.png)
+
+**ReplicaSets** underpin deployments' pod replica management. Public-registry
+references shown here are not proof that images were pulled offline or mirrored
+to the workshop's local registry.
+
+![Existing system and Arc ReplicaSets with container image references](../_images/AKS%20-%20Workloads%20-%20Replica%20Sets.png)
+
+**Pods** show runtime readiness and restart information. Running platform pods
+do not establish that the workshop application has been deployed.
+
+![Existing control-plane and Arc pods](../_images/AKS%20-%20Workloads%20-%20Pods.png)
+
+**DaemonSets** run node-scoped components on eligible nodes. Different desired
+counts can reflect node/OS selection; do not scale these as an application demo.
+
+![Existing system DaemonSets and readiness counts](../_images/AKS%20-%20Workloads%20-%20Deamon%20Sets.png)
+
+**Services** provide stable cluster networking. These are existing Kubernetes,
+DNS and Arc services, not the demo's namespace-local `web` ClusterIP Service.
+
+![Existing shared Kubernetes and Arc ClusterIP services](../_images/AKS%20-%20Services.png)
+
+</details>
 
 ## Reset / cleanup: preserve localbox-aks (7 minutes)
 
@@ -197,9 +268,10 @@ here first.
 For the shorter workshop, reuse this same cluster and shorten application
 discussion; do not replace application scaling with shared node-pool changes.
 
-Screenshots to add: existing `localbox-aks` overview and pools, dedicated
-namespace/application before and after scaling, namespace absence after cleanup
-and the preserved cluster. Do not capture kubeconfig secrets.
+Still to capture: **demo-specific** namespace/ownership label, `web` deployment,
+pods and Service before/after scaling, the served page, fresh namespace absence
+after cleanup and the preserved cluster/node pools. The recorded system-resource
+screenshots above do not replace these. Do not capture kubeconfig secrets.
 
 ## References
 

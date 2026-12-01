@@ -215,8 +215,21 @@ function Get-WorkshopExistingAKS {
         'aksarc', 'show', '--name', $aks.Name,
         '--resource-group', $aks.ResourceGroup, '--subscription', $cp.SubscriptionId
     )
-    if (-not $cluster -or $cluster.provisioningState -ne 'Succeeded') {
-        throw 'Existing AKS cluster is not successfully provisioned. No infrastructure changes were attempted.'
+    $provisioningState = $null
+    if ($cluster -is [System.Collections.IDictionary]) {
+        $properties = $cluster['properties']
+        if ($properties -is [System.Collections.IDictionary] -and $properties.Contains('provisioningState')) {
+            $provisioningState = $properties['provisioningState']
+        }
+        elseif ($cluster.Contains('provisioningState')) {
+            $provisioningState = $cluster['provisioningState']
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($provisioningState)) {
+        throw 'AKS response has no provisioning state at properties.provisioningState or provisioningState. Inspect az aksarc show for the configured cluster and check the installed aksarc extension version. No infrastructure changes were attempted.'
+    }
+    if ($provisioningState -ne 'Succeeded') {
+        throw "Existing AKS cluster is not successfully provisioned (reported state: $provisioningState). No infrastructure changes were attempted."
     }
     $cluster
 }

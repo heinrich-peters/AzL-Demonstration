@@ -88,6 +88,9 @@ function Invoke-Case {
     $state['ExternalAuth'] = $false
     $state['Replicas'] = 1
     $state['Available'] = 1
+    $state['ServiceType'] = 'LoadBalancer'
+    $state['ServiceIngress'] = @(@{ ip = '10.10.0.200' })
+    $state['ServiceWaitFails'] = $false
     $state['AzCalls'] = [Collections.Generic.List[object]]::new()
     $state['CliMode'] = 'Correct'
     $state['CliGroupMissing'] = $false
@@ -237,6 +240,19 @@ function kubectl {
     elseif ($tail -like 'get namespace *') { $state.Namespace }
     elseif ($tail -like 'delete namespace *') {
         if (-not $state.NamespaceDeleteStuck) { $state.Namespace = '' }
+    }
+    elseif ($tail -like '*wait service/web *') {
+        if ($state.ServiceWaitFails) {
+            Set-Variable -Name LASTEXITCODE -Value 1 -Scope 1 -WhatIf:$false -Confirm:$false
+            'error: timed out waiting for the condition on services/web'
+        }
+        else { 'service/web condition met' }
+    }
+    elseif ($tail -eq '-n azldemo-workload get service/web -o json') {
+        @{
+            spec = @{ type = $state.ServiceType }
+            status = @{ loadBalancer = @{ ingress = $state.ServiceIngress } }
+        } | ConvertTo-Json -Depth 10 -Compress
     }
     elseif ($tail -like '*get deployment/web -o json') {
         @{
@@ -962,7 +978,67 @@ try {
         & $kubernetes -ConfigPath $configPath -Action Deploy -Confirm:$false
         Assert-True ($state.InputText.Contains('image: registry.lab.example:5000/azldemo/web@sha256:')) 'Manifest was not forwarded to kubectl stdin.'
         Assert-True (-not $state.InputText.Contains('__WORKSHOP_IMAGE__')) 'Manifest placeholder was not rendered.'
+        Assert-True ($state.InputText.Contains('type: ClusterIP') -and
+            -not $state.InputText.Contains('__WORKSHOP_SERVICE_TYPE__')) 'Default Service behavior changed or was not rendered.'
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'service/web' }).Count -eq 0) 'Default deployment waited for a load balancer.'
         Assert-True (@($state.Calls | Where-Object { $_ -contains 'apply' }).Count -eq 1) 'Expected one apply.'
+    }
+    foreach ($ingress in @(@{ ip = '10.10.0.200' }, @{ hostname = 'web.lab.example' }, @{ ip = 'fd00::200' })) {
+        Invoke-Case "LoadBalancer deployment renders the Service and reports its assigned endpoint: $($ingress.Values)" {
+            Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'LoadBalancer'`n    KubeContext ="))
+            $state.ServiceIngress = @($ingress)
+            $output = (& $kubernetes -ConfigPath $configPath -Action Deploy -Confirm:$false 6>&1 | Out-String)
+            Assert-True ($state.InputText.Contains('type: LoadBalancer')) 'LoadBalancer Service was not rendered.'
+            $expectedHost = if ($ingress['ip']) { $ingress['ip'] } else { $ingress['hostname'] }
+            if ($expectedHost.Contains(':')) { $expectedHost = "[$expectedHost]" }
+            Assert-True ($output.Contains("http://$expectedHost/")) 'Assigned browser URL was not reported.'
+            $waits = @($state.Calls | Where-Object { $_ -contains 'wait' })
+            Assert-True ($waits.Count -eq 1 -and $waits[0] -contains 'service/web' -and
+                $waits[0] -contains '--for=jsonpath={.status.loadBalancer.ingress}') 'LoadBalancer address assignment was not verified.'
+            Assert-True ($state.AzCalls.Count -eq 0) 'Application deployment changed Azure infrastructure.'
+        }
+    }
+    Invoke-Case 'LoadBalancer timeout is a deployment failure' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'LoadBalancer'`n    KubeContext ="))
+        $state.ServiceWaitFails = $true
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Deploy -Confirm:$false } 'timed out waiting'
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'service/web' -and $_ -contains 'get' }).Count -eq 0) 'Failed address wait was ignored.'
+    }
+    Invoke-Case 'LoadBalancer verification rejects an ingress without an address' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'LoadBalancer'`n    KubeContext ="))
+        $state.ServiceIngress = @(@{})
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'no load-balancer IP or hostname'
+    }
+    Invoke-Case 'LoadBalancer verification rejects a different Service type' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'LoadBalancer'`n    KubeContext ="))
+        $state.ServiceType = 'ClusterIP'
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Verify } 'not a LoadBalancer Service'
+    }
+    Invoke-Case 'LoadBalancer WhatIf does not apply or wait for an address' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'LoadBalancer'`n    KubeContext ="))
+        & $kubernetes -ConfigPath $configPath -Action Deploy -WhatIf
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'apply' -or $_ -contains 'wait' }).Count -eq 0) 'WhatIf applied a Service or waited for allocation.'
+    }
+    Invoke-Case 'LoadBalancer cleanup deletes only the owned namespace without waiting for allocation' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'LoadBalancer'`n    KubeContext ="))
+        $state.ServiceWaitFails = $true
+        & $kubernetes -ConfigPath $configPath -Action Remove -Confirm:$false
+        $deletes = @($state.Calls | Where-Object { $_ -contains 'delete' })
+        Assert-True ($deletes.Count -eq 1 -and $deletes[0] -contains 'namespace' -and
+            $deletes[0] -contains 'azldemo-workload' -and $state.Namespace -eq '') 'LoadBalancer cleanup did not remove only the demo namespace.'
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'wait' }).Count -eq 0 -and
+            $state.AzCalls.Count -eq 0) 'Cleanup attempted allocation or infrastructure changes.'
+    }
+    Invoke-Case 'Invalid Service type is rejected before Kubernetes access' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'NodePort'`n    KubeContext ="))
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Deploy } 'KubernetesServiceType must be'
+        Assert-True ($state.Calls.Count -eq 0) 'Invalid Service type contacted Kubernetes.'
+    }
+    Invoke-Case 'Namespace cleanup remains available with an invalid Service setting' {
+        Set-Content $configPath -Value ($template.Replace("    KubeContext =", "    KubernetesServiceType = 'invalid'`n    KubeContext ="))
+        & $kubernetes -ConfigPath $configPath -Action Remove -Confirm:$false
+        Assert-True ($state.Namespace -eq '') 'Invalid Service setting blocked cleanup.'
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'wait' }).Count -eq 0) 'Cleanup waited for a new address.'
     }
     Invoke-Case 'Kubernetes requires image from configured local registry' {
         Set-Content $configPath -Value ($template.Replace("ContainerImage = 'registry.lab.example:5000/", "ContainerImage = 'docker.io/"))

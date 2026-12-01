@@ -65,6 +65,9 @@
     KubeconfigPath = 'C:\LocalBox\workshop.kubeconfig'
     # Exact NAME from: kubectl --kubeconfig <path> config get-contexts
     KubeContext = 'REPLACE-WITH-EXPLICIT-WORKLOAD-CONTEXT'
+    # Optional browser access through the cluster's existing load-balancer integration.
+    # ClusterIP preserves the default. LoadBalancer needs an approved, reachable VIP pool.
+    KubernetesServiceType = 'ClusterIP' # Or 'LoadBalancer'; never installs a controller/pool.
     # Existing registry hostname[:port], without https:// or a repository path.
     # Example only: LocalBox/AKS does not automatically provide this registry.
     LocalRegistry = 'registry.lab.example:5000'

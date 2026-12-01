@@ -52,6 +52,10 @@ claiming a live disconnected demonstration.
   sandbox; no cluster creation, node-pool scaling, upgrades or deletion are part
   of section 05. Confirm existing healthy nodes, capacity and a pre-staged local
   application image/registry. Do not mark the shared cluster disposable.
+  For optional browser access with `KubernetesServiceType = 'LoadBalancer'`,
+  confirm the existing controller/address pool, spare VIP capacity, browser-to-VIP
+  routing on TCP 80 and controller-managed release on Service deletion. See the
+  [LoadBalancer setup](../05-local-kubernetes/README.md#optional-browser-access-through-a-loadbalancer-service).
 - Prepare Kubernetes credentials through the control plane. The application
   API uses an explicit kubeconfig/context; credentials must work locally for
   disconnected claims. Do not present an Entra token or public Arc proxy as offline.

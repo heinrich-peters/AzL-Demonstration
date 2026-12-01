@@ -22,7 +22,9 @@ refresh/proxy access offline.
 **Cleanup deletes the demo namespace and everything inside it, not AKS.**
 No cluster-scoped Kubernetes objects, cluster extensions, node-pool changes,
 Azure role assignments, registry configuration or shared network changes are
-part of this use case.
+part of this use case. Optional LoadBalancer exposure uses the existing controller
+and pool to allocate a **demo-Service-owned** address; it does not install or
+reconfigure that shared infrastructure.
 
 ## Preparation: point at the existing service
 
@@ -332,13 +334,14 @@ namespace and capture a fresh post-cleanup result after running Remove.
 .\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Scale -Replicas 3
 ```
 
-The manifest creates only the labelled namespace, ConfigMap, Deployment and
-**ClusterIP** Service. It creates no LoadBalancer, ingress controller, persistent
+The rendered manifest creates only the labelled namespace, ConfigMap, Deployment
+and Service: **ClusterIP** by default, or **LoadBalancer** when explicitly selected
+below. It installs no load-balancer/ingress controller, address pool, persistent
 volumes, CRDs, cluster roles or node configuration. The helper waits for rollout
 and checks image/available replica count. A successful apply alone is not proof
 that the application runs. Three replicas do not imply three nodes or fault domains.
 
-In a second terminal:
+For the default ClusterIP Service, use a second terminal:
 
 ```powershell
 $c = Import-PowerShellDataFile .\Workshop.local.psd1
@@ -350,6 +353,78 @@ kubectl --kubeconfig $c.KubeconfigPath --context $c.KubeContext `
 Expected: "Azure Local - local workload", ready pods on the existing AKS nodes,
 and the approved local image reference. For pull failures inspect namespace
 events and existing registry access; never download a public fallback silently.
+
+### Optional: browser access through a LoadBalancer Service
+
+Use this to open the website directly from a browser in the demo network,
+without `kubectl port-forward`. Prerequisites to confirm with the cluster operator:
+
+- The existing AKS deployment already supports Kubernetes `type: LoadBalancer`,
+  using its release-supported controller/integration and an approved address pool.
+  Do not assume a cloud-style public IP is provided just because AKS is Arc-connected.
+- The pool has a free address approved for this demo. Its subnet/routing must
+  allow the browser machine to reach the assigned address on **TCP 80**.
+- The controller can allocate and later release per-Service resources. Do not
+  install MetalLB, change SDN, create a pool or broaden shared firewall rules
+  as part of this shared-cluster demonstration.
+
+Set this **top-level** value in your private configuration:
+
+```powershell
+KubernetesServiceType = 'LoadBalancer'
+```
+
+The default (also used when the setting is absent) is `ClusterIP`. No fixed IP,
+provider-specific annotation or new shared controller is configured by the demo.
+If the existing integration requires such settings, have the operator confirm
+them first rather than guessing an IP or changing the shared pool.
+
+Deploy or update the existing application:
+
+```powershell
+.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy -WhatIf
+.\05-local-kubernetes\Invoke-KubernetesDemo.ps1 -Action Deploy
+```
+
+After the pods are ready, the helper waits up to another **120 seconds** for the
+Service's load-balancer ingress address and prints each assigned browser URL:
+
+```text
+Browser URL (verify from the demo network): http://<assigned-IP-or-hostname>/
+```
+
+Open that URL on the demo VM/jumpbox with routing to the Service address.
+For example, `http://10.10.0.200/` would use port 80, **not** a NodePort or the
+Kubernetes API port; this IP is illustrative, not a reserved address.
+An address assignment alone is not an HTTP reachability test: confirm that the
+page displays "Azure Local - local workload". This is an unauthenticated HTTP
+demo page; expose it only to the approved demo network, not the public internet.
+
+The browser connects directly to the Service address, not through the Arc proxy.
+Keep the proxy running for management/cleanup if your kubeconfig uses it.
+If the browser is outside the lab network, use an approved lab desktop/network
+path; a successful proxy connection does not establish a route to the VIP.
+
+If assignment times out or `EXTERNAL-IP` stays `<pending>`, inspect:
+
+```powershell
+$c = Import-PowerShellDataFile .\Workshop.local.psd1
+$k = @('--kubeconfig', $c.KubeconfigPath, '--context', $c.KubeContext)
+kubectl @k -n azldemo-workload get service web -o wide
+kubectl @k -n azldemo-workload describe service web
+kubectl @k -n azldemo-workload get events --sort-by=.metadata.creationTimestamp
+```
+
+Stop and ask the operator to check the existing controller and available pool;
+do not treat a Pending Service as successful exposure. If an address is assigned
+but HTTP fails, check pod readiness, Service endpoints and the browser-to-VIP
+network path. Do not alter shared networking to hide an image-pull/startup error.
+
+`Verify` and `Scale` also check/report the address when LoadBalancer is selected.
+To return to the default, set `KubernetesServiceType = 'ClusterIP'` and run Deploy;
+this may reset application replicas to the manifest's initial one. The controller
+should release the old per-Service allocation; have the operator confirm release.
+Deleting the workshop namespace performs final cleanup as described below.
 
 ### Optional background: existing Kubernetes resources
 
@@ -382,7 +457,7 @@ counts can reflect node/OS selection; do not scale these as an application demo.
 ![Existing system DaemonSets and readiness counts](../_images/AKS%20-%20Workloads%20-%20Deamon%20Sets.png)
 
 **Services** provide stable cluster networking. These are existing Kubernetes,
-DNS and Arc services, not the demo's namespace-local `web` ClusterIP Service.
+DNS and Arc services, not the demo's namespace-local `web` Service.
 
 ![Existing shared Kubernetes and Arc ClusterIP services](../_images/AKS%20-%20Services.png)
 
@@ -390,7 +465,8 @@ DNS and Arc services, not the demo's namespace-local `web` ClusterIP Service.
 
 ## Reset / cleanup: preserve localbox-aks (7 minutes)
 
-1. Stop the port-forward in its terminal with **Ctrl+C**; close the browser tab.
+1. If used, stop the port-forward in its terminal with **Ctrl+C**; close the browser tab.
+   For LoadBalancer mode, record the assigned address so its release can be checked.
 2. Remove the entire workshop-owned namespace, including any optional pull secret,
    service account changes, ConfigMap, Service, Deployment, ReplicaSets and pods:
 
@@ -403,6 +479,9 @@ DNS and Arc services, not the demo's namespace-local `web` ClusterIP Service.
    the namespace is absent. Repeating Remove when it is already absent is safe.
    A terminating namespace, timeout or API error is a cleanup failure, not success.
    Do not force-remove finalizers or delete cluster resources to unblock it.
+   LoadBalancer Service deletion asks the existing controller to release its
+   per-Service allocation. Have the operator confirm the recorded VIP/allocation
+   was released; do not delete the shared controller, pool or unrelated addresses.
 
 3. Verify that the preexisting service remains healthy and its pools/nodes remain:
 
@@ -424,8 +503,9 @@ DNS and Arc services, not the demo's namespace-local `web` ClusterIP Service.
    If you created a **dedicated** local
    kubeconfig for this demonstration, remove that exact recorded file now using
    `Remove-Item -LiteralPath '<exact-demo-only-kubeconfig-path>'`; do not delete or
-   edit a preexisting/shared kubeconfig. No registry image or Azure resources were
-   created by the application scenario.
+   edit a preexisting/shared kubeconfig. No registry image or ARM resources were
+   created directly by the helper. Any controller-managed per-Service load-balancer
+   resources must have been released through Service deletion.
 
 **Never run `az aksarc delete`, delete `localbox-aks` in the portal, remove node
 pools, or delete its Azure Local cluster RG.** Section 06 is only for the separate
@@ -438,8 +518,9 @@ For the shorter workshop, reuse this same cluster and shorten application
 discussion; do not replace application scaling with shared node-pool changes.
 
 Still to capture: **demo-specific** namespace/ownership label, `web` deployment,
-pods and Service before/after scaling, the served page, fresh namespace absence
-after cleanup and the preserved cluster/node pools. The recorded system-resource
+pods and Service before/after scaling, optional LoadBalancer address/browser
+access and released allocation, fresh namespace absence after cleanup and the
+preserved cluster/node pools. The recorded system-resource
 screenshots above do not replace these. Do not capture kubeconfig secrets.
 
 ## References

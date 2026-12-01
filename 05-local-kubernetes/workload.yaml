@@ -71,7 +71,7 @@ metadata:
   name: web
   namespace: azldemo-workload
 spec:
-  type: ClusterIP
+  type: __WORKSHOP_SERVICE_TYPE__
   selector:
     app: azldemo-web
   ports:

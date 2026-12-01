@@ -6,6 +6,13 @@ param(
 )
 . (Join-Path $PSScriptRoot '..\shared\Common.ps1')
 $config = Read-WorkshopConfig $ConfigPath
+$serviceType = 'ClusterIP'
+if ($Action -ne 'Remove' -and $config.ContainsKey('KubernetesServiceType')) {
+    $serviceType = $config.KubernetesServiceType
+    if ($serviceType -cnotin @('ClusterIP', 'LoadBalancer')) {
+        throw 'KubernetesServiceType must be ClusterIP or LoadBalancer. LoadBalancer requires an existing operator-approved controller and address pool.'
+    }
+}
 Assert-WorkshopKubeTarget $config
 $namespace = 'azldemo-workload'
 $json = (Invoke-WorkshopKubectl $config @(
@@ -34,7 +41,8 @@ if ($Action -eq 'Deploy') {
     }
     if ($PSCmdlet.ShouldProcess("$($config.KubeContext)/$namespace", "Deploy local image $image")) {
         $manifest = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'workload.yaml') -Raw).
-            Replace('__WORKSHOP_IMAGE__', $image)
+            Replace('__WORKSHOP_IMAGE__', $image).
+            Replace('__WORKSHOP_SERVICE_TYPE__', $serviceType)
         Invoke-WorkshopKubectl -Config $config -Arguments @('apply', '-f', '-') -InputText $manifest
     }
     else { return }
@@ -71,4 +79,32 @@ if (-not $WhatIfPreference) {
     Invoke-WorkshopKubectl $config @('get', 'nodes', '-o', 'wide', '--request-timeout=15s')
     Invoke-WorkshopKubectl $config @('-n', $namespace, 'get', 'deployment,pods,service', '-o', 'wide')
     Invoke-WorkshopKubectl $config @('-n', $namespace, 'get', 'pods', '-o', 'jsonpath={.items[*].spec.containers[*].image}')
+    if ($serviceType -eq 'LoadBalancer') {
+        Write-Host 'Waiting for the existing load-balancer controller to assign the demo Service an address. If this times out, inspect service/web events and contact the operator; do not install or reconfigure shared networking.'
+        Invoke-WorkshopKubectl $config @(
+            '-n', $namespace, 'wait', 'service/web',
+            '--for=jsonpath={.status.loadBalancer.ingress}', '--timeout=120s'
+        )
+        $service = (Invoke-WorkshopKubectl $config @('-n', $namespace, 'get', 'service/web', '-o', 'json') |
+            Out-String) | ConvertFrom-Json -AsHashtable
+        if ($service['spec']['type'] -ne 'LoadBalancer') {
+            throw 'Verification failed: service/web is not a LoadBalancer Service. Run Deploy to apply KubernetesServiceType.'
+        }
+        $loadBalancer = $service['status']['loadBalancer']
+        $addresses = @(
+            if ($loadBalancer -is [System.Collections.IDictionary]) {
+                foreach ($entry in $loadBalancer['ingress']) {
+                    if ($entry['ip']) { $entry['ip'] }
+                    elseif ($entry['hostname']) { $entry['hostname'] }
+                }
+            }
+        )
+        if ($addresses.Count -eq 0) {
+            throw 'Verification failed: service/web has no load-balancer IP or hostname. Inspect Service events and the existing controller/address pool with the operator.'
+        }
+        foreach ($address in $addresses) {
+            $hostAddress = if ($address.Contains(':')) { "[$address]" } else { $address }
+            Write-Host "Browser URL (verify from the demo network): http://$hostAddress/"
+        }
+    }
 }

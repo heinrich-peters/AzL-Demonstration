@@ -71,7 +71,7 @@ boundaries above and the selected release's support matrix for commitments.
 | [03a - Bicep and AD automation](03a-bicep-automation/README.md) | 30 | Explain/rehearse the same VM's IaC creation and guest domain join |
 | [04 - Azure Local networking / SDN](04-local-networking/README.md) | 15 | Inspect managed NIC/logical-network resources, not host switches |
 | Break | 10 | |
-| [05 - Existing AKS and isolated application](05-local-kubernetes/README.md) | 30 | Inspect localbox-aks; deploy/scale/remove a dedicated namespace without changing the cluster |
+| [05 - Existing AKS and isolated application](05-local-kubernetes/README.md) | 30 | Inspect localbox-aks; deploy/scale/remove a dedicated namespace; optionally expose its website through the existing load-balancer integration |
 | [05a - Azure Update Manager](05a-update-manager/README.md) | 20 | Inspect Azure Local solution updates; distinguish guest patching and disconnected maintenance |
 | [06 - Scoped cleanup](06-scoped-cleanup/README.md) | 20 | Delete disposable managed resources, preserving shared infrastructure |
 | Discussion / buffer | 10 | Map the demonstrated model to the customer's disconnected deployment |

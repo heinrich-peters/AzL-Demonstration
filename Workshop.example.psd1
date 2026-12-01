@@ -50,17 +50,10 @@
     }
 
     AKS = @{
-        # Dedicated disposable cluster in ControlPlane.ResourceGroup, NOT LocalBox's system cluster.
-        Name = 'azldemo-aks'
-        CustomLocationId = '/subscriptions/REPLACE/resourceGroups/REPLACE/providers/Microsoft.ExtendedLocation/customLocations/REPLACE'
-        LogicalNetworkId = '/subscriptions/REPLACE/resourceGroups/REPLACE/providers/Microsoft.AzureStackHCI/logicalNetworks/REPLACE'
-        Location = 'westeurope' # Use the appliance's advertised location when disconnected.
-        KubernetesVersion = 'REPLACE-WITH-SUPPORTED-STAGED-VERSION'
-        SshPublicKeyPath = 'C:\LocalBox\workshop-aks.pub'
-        NodeCount = 1
-        NodePoolName = 'REPLACE-WITH-ACTUAL-NODEPOOL-NAME'
-        # Used only in LocalBoxConnected mode, never passed for Disconnected.
-        EntraAdminGroupObjectId = 'REPLACE-WITH-ENTRA-GROUP-GUID'
+        # Existing shared workload cluster: read-only infrastructure inspection only.
+        Name = 'localbox-aks'
+        ResourceGroup = 'REPLACE-WITH-AZURE-LOCAL-CLUSTER-RG'
+        # Uses ControlPlane.SubscriptionId. Never put this cluster in DemoResourceGroup.
     }
 
     # Existing AKS workload cluster: direct API, not an Arc proxy context.

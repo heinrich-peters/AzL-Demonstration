@@ -19,6 +19,10 @@ if ($json) {
     }
 }
 elseif ($Action -ne 'Deploy') {
+    if ($Action -eq 'Remove') {
+        Write-Host 'VERIFIED: demo namespace is already absent. The shared AKS cluster was not changed.'
+        return
+    }
     throw 'The demo namespace does not exist. Deploy it first.'
 }
 if ($Action -eq 'Deploy') {
@@ -44,6 +48,13 @@ elseif ($Action -eq 'Scale') {
 elseif ($Action -eq 'Remove') {
     if ($PSCmdlet.ShouldProcess("$($config.KubeContext)/$namespace", 'Delete labelled demo namespace and all its contents')) {
         Invoke-WorkshopKubectl $config @('delete', 'namespace', $namespace, '--wait=true', '--timeout=120s')
+        $remaining = (Invoke-WorkshopKubectl $config @(
+            'get', 'namespace', $namespace, '--ignore-not-found', '-o', 'json', '--request-timeout=15s'
+        ) | Out-String).Trim()
+        if ($remaining) {
+            throw 'Namespace cleanup returned, but the demo namespace still exists. Do not remove finalizers or claim cleanup succeeded.'
+        }
+        Write-Host 'VERIFIED: demo namespace and its contents are absent. Existing AKS infrastructure was preserved.'
     }
     return
 }

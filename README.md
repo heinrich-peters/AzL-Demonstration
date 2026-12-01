@@ -34,7 +34,7 @@ The outer Azure VM, billing and remote access also remain cloud dependencies.
 | Access levels | Entra PIM group activation with Azure RBAC, explicitly online | Local RBAC with the supported local identity integration; not cloud Entra sign-in/PIM |
 | VM provisioning and lifecycle | Azure Local-managed VM via portal/Bicep/`stack-hci-vm` | Local portal/API and Azure Local resource providers |
 | Networking / SDN | Managed logical networks, NICs and prepared SDN topology | Supported local networking resources and APIs |
-| AKS provisioning and node pools | `az aksarc` against the management plane | `az aksarc` against the installed local control plane |
+| Existing AKS and node pools | Read-only `az aksarc` inspection of `localbox-aks`; only demo application replicas change | Inspect existing AKS through the installed local control plane; keep shared infrastructure unchanged |
 | Guest AD join | Deployment-time domain join extension with secure runtime credentials | Guest AD/DNS required; validate extension availability against the appliance release |
 | Container application | `kubectl` to the AKS API using local image content | Same application/data-plane boundary; not cluster provisioning |
 | Update management | Azure Update Manager: Azure Local solution update inventory/history and guest patching comparison, explicitly online | Release-supported local solution/appliance update workflows and local guest update sources; not public Azure Update Manager |
@@ -56,7 +56,7 @@ must not be promised.
 | [03a - Bicep and AD automation](03a-bicep-automation/README.md) | 30 | Explain/rehearse the same VM's IaC creation and guest domain join |
 | [04 - Azure Local networking / SDN](04-local-networking/README.md) | 15 | Inspect managed NIC/logical-network resources, not host switches |
 | Break | 10 | |
-| [05 - AKS infrastructure and application](05-local-kubernetes/README.md) | 30 | Create/inspect AKS, scale a managed node pool, then deploy an application |
+| [05 - Existing AKS and isolated application](05-local-kubernetes/README.md) | 30 | Inspect localbox-aks; deploy/scale/remove a dedicated namespace without changing the cluster |
 | [05a - Azure Update Manager](05a-update-manager/README.md) | 20 | Inspect Azure Local solution updates; distinguish guest patching and disconnected maintenance |
 | [06 - Scoped cleanup](06-scoped-cleanup/README.md) | 20 | Delete disposable managed resources, preserving shared infrastructure |
 | Discussion / buffer | 10 | Map the demonstrated model to the customer's disconnected deployment |
@@ -65,8 +65,10 @@ must not be promised.
 For 3 hours: readiness 10, portal 10, RBAC 15, cluster tour 15, VM 15,
 Bicep/AD 20, networking 10, break 10, AKS 35, Update Manager 10, cleanup 15,
 discussion 15 = 180 minutes.
-Prestage VM/AKS creation for the short version; show the API request and existing
-deployment evidence rather than waiting for all first boots live. The portal and
+Prestage VM creation for the short version; show the API request and existing
+deployment evidence rather than waiting for first boot live. Reuse the existing
+`localbox-aks` cluster in the Azure Local cluster RG for both workshop lengths.
+The portal and
 Bicep walkthroughs are alternative creation paths for **one** VM, not two guests.
 Use read-only inventory/history and prestaged screenshots for Update Manager;
 do not start a platform upgrade or wait for guest patch installation live.
@@ -77,11 +79,15 @@ do not start a platform upgrade or wait for guest patch installation live.
    Set the explicit `ControlPlane` target, managed VM resource IDs, AKS configuration
    and AD metadata. Passwords are runtime credentials, never configuration values.
 2. Read [readiness](00-readiness/README.md). Stage supported tools/extensions,
-   VM and AKS images, DNS/PKI, a registry and delegated identity permissions.
+   VM images, credentials for existing `localbox-aks`, DNS/PKI, a pre-staged local
+   container image and delegated identity permissions.
 3. Use a disposable `rg-azldemo-...` RG, **never the LocalBox infrastructure RG**.
    The online sandbox can contain empty cloud storage examples plus the managed
-   VM and AKS workload cluster. Its RG deletion affects those real nested workloads.
-   The shared image, logical networks, custom location and storage paths stay outside.
+   VM. Its RG deletion affects that real nested VM. The existing AKS service stays
+   in `AKS.ResourceGroup` (the Azure Local cluster RG), which must never be the
+   disposable sandbox. The shared image, logical networks, custom location and
+   storage paths also stay outside. Remove AKS demo objects through namespace
+   cleanup, not RG deletion.
 4. The control-plane CLI scripts support explicit `LocalBoxConnected` and
    `Disconnected` endpoint checks. They do not install a local control plane,
    configure a cloud, sign in, disable TLS validation or fall back to public Azure.

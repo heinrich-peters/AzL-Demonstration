@@ -47,10 +47,11 @@ claiming a live disconnected demonstration.
   Disconnected VM images come from local shares, not public Marketplace downloads.
 - Prepare **one Azure Local-managed VM** using the portal or section 03a's Bicep.
   Set `BicepVM` metadata/IDs. No Hyper-V GUIDs or host filesystem paths are needed.
-- Prepare a dedicated disposable **AKS on Azure Local workload cluster**, or use
-  section 05's control-plane creation demo. Enabling AKS infrastructure alone is
-  not an existing workload cluster. Stage supported node images, version, SSH
-  public key, IP capacity and an approved local registry/CA.
+- Reuse the existing **`localbox-aks` workload cluster** in the Azure Local
+  cluster RG. Set `AKS.ResourceGroup` explicitly, separate from the disposable
+  sandbox; no cluster creation, node-pool scaling, upgrades or deletion are part
+  of section 05. Confirm existing healthy nodes, capacity and a pre-staged local
+  application image/registry. Do not mark the shared cluster disposable.
 - Prepare Kubernetes credentials through the control plane. The application
   API uses an explicit kubeconfig/context; credentials must work locally for
   disconnected claims. Do not present an Entra token or public Arc proxy as offline.
@@ -119,9 +120,11 @@ az account set --subscription '<LocalBox-workload-subscription>'
 
 With **both** skip switches, this pre-provisioning check validates Bicep compilation,
 the applicable Az modules, CLI target and installed extensions without requiring an existing sandbox RG, VM or AKS
-cluster. It does not certify workload readiness. After creating the tagged RG
-and workloads, run without the switches for full probes. If either workload
-check is enabled, the RG must exist and pass the sandbox safety checks.
+cluster. It does not certify workload readiness. With **`-SkipVM` only**, it checks
+existing `localbox-aks` in `AKS.ResourceGroup` and its Kubernetes API without
+requiring the sandbox RG. After creating the tagged sandbox and VM, run without
+switches for full probes. The sandbox RG/tag checks apply whenever VM probes
+are enabled; AKS uses its own protected infrastructure RG.
 
 Actual disconnected operations: follow the appliance operator's
 [CLI setup](https://learn.microsoft.com/en-us/azure/azure-local/manage/disconnected-operations-cli)
@@ -151,8 +154,9 @@ Do not use the operator subscription for attendee workload provisioning.
 - [ ] Stop semantics verified for the installed release. Set
       `GracefulStopSupported` only for confirmed release >= 2604; earlier stop
       commands may power off rather than gracefully shut down.
-- [ ] AKS infrastructure creation/node pools shown through `az aksarc`, not host tools.
-- [ ] Application deployment uses the created managed cluster's direct API.
+- [ ] Existing localbox-aks and node pools inspected read-only through `az aksarc`.
+- [ ] Application uses that existing cluster's direct API and only its dedicated demo namespace.
+- [ ] Namespace deletion verified; localbox-aks, node pools and infrastructure RG preserved.
 - [ ] AD join/reboot/verification rehearsed; no password in config or screenshots.
 - [ ] Cleanup inventory contains only disposable resources; shared assets protected.
 

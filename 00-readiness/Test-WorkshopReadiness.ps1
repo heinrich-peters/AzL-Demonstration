@@ -25,11 +25,11 @@ if ($config.ControlPlane.Mode -eq 'LocalBoxConnected') {
     }
 }
 $cp = Assert-WorkshopControlPlane $config
-if (-not $SkipVM -or -not $SkipKubernetes) {
+if (-not $SkipVM) {
     $null = Assert-WorkshopControlPlaneSandbox $config
 }
 else {
-    Write-Host 'Pre-provisioning check: sandbox RG and workload probes skipped. Create the tagged RG before workload validation.'
+    Write-Host 'Sandbox RG/VM probes skipped. Existing AKS checks use its separate infrastructure RG unless -SkipKubernetes is set.'
 }
 foreach ($extension in 'stack-hci-vm', 'aksarc') {
     Invoke-WorkshopAz @('extension', 'show', '--name', $extension) | Select-Object name, version
@@ -42,10 +42,7 @@ if (-not $SkipVM) {
     ) | ConvertTo-Json -Depth 20
 }
 if (-not $SkipKubernetes) {
-    $cluster = Invoke-WorkshopAz @(
-        'aksarc', 'show', '--name', $config.AKS.Name,
-        '--resource-group', $cp.ResourceGroup, '--subscription', $cp.SubscriptionId
-    )
+    $cluster = Get-WorkshopExistingAKS $config
     $cluster | ConvertTo-Json -Depth 20
     Get-Command kubectl -ErrorAction Stop | Out-Null
     Assert-WorkshopKubeTarget $config

@@ -23,20 +23,25 @@ Boundaries:
   soft-delete semantics. Do not use any customer data in this demo.
 - References across RGs do not imply shared lifecycle or automatic cleanup.
 - External resources, Entra groups/users, AD computer accounts, registry images
-  and SSH keys are not removed here. Application namespaces disappear with their
-  deleted cluster; they are not independent ARM resources.
+  and existing credentials are not removed here. Kubernetes demo objects on
+  `localbox-aks` must be removed through their namespace; this cluster is preserved
+  and its application objects are not independent ARM resources in the sandbox RG.
 - Local disconnected ARM has a similar resource-group concept, but service/
   provider support must be verified there; this is not a live disconnected delete.
 
 ## Preview, then delete (10 minutes)
 
 Return to the **presenter's** PowerShell process and verify its account/context.
-First complete [AKS cleanup](../05-local-kubernetes/README.md): delete the
-application, then the dedicated AKS workload cluster through `az aksarc delete`
-and verify absence before deleting its RG. Never delete AKS worker VMs manually.
+First complete [AKS application cleanup](../05-local-kubernetes/README.md): delete
+the workshop-owned `azldemo-workload` namespace and verify absence. Confirm
+`localbox-aks` still exists with its existing node pools. **Never delete this
+cluster, its workers or its Azure Local cluster RG.**
 The cleanup script checks public Azure environment, tenant and subscription,
 protects the configured LocalBox RG, requires the sandbox prefix and both
 workshop tags, displays inventory, and refuses to auto-remove any locks.
+It also protects the configured `AKS.ResourceGroup` even if it has a sandbox-like
+name/tags, and refuses deletion of any sandbox containing Kubernetes cluster
+resources. These checks do not replace reviewing the full inventory.
 
 ```powershell
 $c = Import-PowerShellDataFile .\Workshop.local.psd1
@@ -73,8 +78,9 @@ Long-running deletion may exceed the live slot: use labelled pre-recorded eviden
 but do not announce success until the script has verified completion.
 
 Reset: rerun section 01 to make a fresh RG, then section 02 for fresh scoped role
-assignments. AKS application/cluster cleanup is described in its
-own folder. Remove the managed guest's stale AD computer account only after
+assignments. AKS namespace cleanup and removal of any demo-only local credential
+file are described in its own folder; existing cluster infrastructure/credentials
+remain untouched. Remove the managed guest's stale AD computer account only after
 confirming its VM is gone, as described in section 03a. Keep the LocalBox Azure RG until the entire lab is no longer needed;
 it continues to incur Azure costs while retained.
 

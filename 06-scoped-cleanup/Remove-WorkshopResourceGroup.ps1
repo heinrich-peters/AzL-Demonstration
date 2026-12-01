@@ -15,6 +15,12 @@ Assert-WorkshopSandbox $config $rg
 Write-Host "Account: $($context.Account.Id)"
 Write-Host "Deletion scope: $($rg.ResourceId)"
 $resources = @(Get-AzResource -ResourceGroupName $config.DemoResourceGroup -ErrorAction Stop)
+if (@($resources | Where-Object {
+    $_.ResourceType -in 'Microsoft.Kubernetes/connectedClusters',
+        'Microsoft.ContainerService/managedClusters', 'Microsoft.HybridContainerService/provisionedClusters'
+}).Count -gt 0) {
+    throw 'Refusing RG deletion: Kubernetes cluster resources are present. This workshop preserves existing AKS infrastructure.'
+}
 $resources | Select-Object Name, ResourceType, ResourceId | Format-Table -AutoSize
 Write-Host "Listed ARM resources: $($resources.Count). RG deletion also removes contained child resources/data."
 $locks = @(

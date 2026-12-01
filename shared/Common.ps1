@@ -40,6 +40,10 @@ function Assert-WorkshopSandboxName {
         $Config.DemoResourceGroup -ieq $Config.LocalBoxResourceGroup) {
         throw 'The demo RG must start with rg-azldemo- and must not be the LocalBox RG.'
     }
+    if ($Config.ContainsKey('AKS') -and $Config.AKS.ContainsKey('ResourceGroup') -and
+        $Config.DemoResourceGroup -ieq $Config.AKS.ResourceGroup) {
+        throw 'The demo RG must not be the existing AKS resource group. Shared AKS infrastructure is protected.'
+    }
 }
 
 function Assert-WorkshopSandbox {
@@ -186,4 +190,33 @@ function Get-WorkshopManagedVM {
         throw 'Refusing to manage a machine without the exact Azure Local ID, HCI kind and disposable-demo tags.'
     }
     $machine
+}
+
+function Get-WorkshopExistingAKS {
+    param([Parameter(Mandatory)][hashtable]$Config)
+    if (-not $Config.ContainsKey('AKS') -or
+        -not $Config.AKS.ContainsKey('ResourceGroup') -or
+        [string]::IsNullOrWhiteSpace($Config.AKS.ResourceGroup) -or
+        $Config.AKS.ResourceGroup -like 'REPLACE-*') {
+        throw 'Set AKS.ResourceGroup to the existing Azure Local cluster RG, not the disposable sandbox RG.'
+    }
+    $aks = $Config.AKS
+    $cp = $Config.ControlPlane
+    if ($aks.Name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9-]*$' -or
+        $aks.ResourceGroup -ieq $cp.ResourceGroup -or $aks.ResourceGroup -ieq $Config.DemoResourceGroup) {
+        throw 'The existing AKS name must be valid and its RG must be separate from the disposable sandbox RG.'
+    }
+    $id = "/subscriptions/$($cp.SubscriptionId)/resourceGroups/$($aks.ResourceGroup)/providers/Microsoft.Kubernetes/connectedClusters/$($aks.Name)"
+    $connected = Invoke-WorkshopAz @('resource', 'show', '--ids', $id, '--api-version', '2024-01-01')
+    if (-not $connected -or $connected.id -ine $id) {
+        throw 'Existing AKS resource identity does not match the configured cluster.'
+    }
+    $cluster = Invoke-WorkshopAz @(
+        'aksarc', 'show', '--name', $aks.Name,
+        '--resource-group', $aks.ResourceGroup, '--subscription', $cp.SubscriptionId
+    )
+    if (-not $cluster -or $cluster.provisioningState -ne 'Succeeded') {
+        throw 'Existing AKS cluster is not successfully provisioned. No infrastructure changes were attempted.'
+    }
+    $cluster
 }

@@ -45,15 +45,8 @@ $template = @'
         GuestConnectionUri = 'https://azlbicep01.lab.example:5986/wsman'
     }
     AKS = @{
-        Name = 'azldemo-aks'
-        CustomLocationId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.ExtendedLocation/customLocations/test'
-        LogicalNetworkId = '/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/rg-localbox-KEEP/providers/Microsoft.AzureStackHCI/logicalNetworks/test'
-        Location = 'westeurope'
-        KubernetesVersion = '1.33.4'
-        SshPublicKeyPath = '__KUBE_PATH__'
-        NodeCount = 1
-        NodePoolName = 'nodepool1'
-        EntraAdminGroupObjectId = '33333333-3333-3333-3333-333333333333'
+        Name = 'localbox-aks'
+        ResourceGroup = 'rg-azurelocal-cluster-KEEP'
     }
     KubeContext = 'local-workload'
     KubeconfigPath = '__KUBE_PATH__'
@@ -101,11 +94,9 @@ function Invoke-Case {
     $state['PowerState'] = 'Running'
     $state['PowerStuck'] = $false
     $state['ManagedTags'] = $true
-    $state['AKSExists'] = $false
-    $state['AKSDeleteStuck'] = $false
     $state['AKSState'] = 'Succeeded'
-    $state['PoolReady'] = 2
-    $state['PoolCount'] = 2
+    $state['WrongAKSId'] = $false
+    $state['NamespaceDeleteStuck'] = $false
     $state['SessionClosed'] = $false
     $state['BicepBuilds'] = 0
     $state['MissingBicep'] = $false
@@ -162,6 +153,10 @@ function Get-AzResourceGroup {
 }
 function Get-AzResource {
     param($ResourceGroupName, $ErrorAction)
+    if ($state.CloudMode -eq 'ClusterInSandbox') {
+        [pscustomobject]@{ Name = 'localbox-aks'; ResourceType = 'Microsoft.Kubernetes/connectedClusters' }
+        return
+    }
     if ($state.ExistingBicepVM) {
         [pscustomobject]@{
             Name = 'azldemo-bicep'
@@ -239,6 +234,9 @@ function kubectl {
         } | ConvertTo-Json -Depth 10 -Compress
     }
     elseif ($tail -like 'get namespace *') { $state.Namespace }
+    elseif ($tail -like 'delete namespace *') {
+        if (-not $state.NamespaceDeleteStuck) { $state.Namespace = '' }
+    }
     elseif ($tail -like '*get deployment/web -o json') {
         @{
             spec = @{
@@ -311,9 +309,6 @@ function az {
             $nameIndex = [array]::IndexOf($arguments, '--name')
             @{ name = $arguments[$nameIndex + 1]; version = 'mock-version' }
         }
-        'resource list *' {
-            if ($state.AKSExists) { @(@{ name = $c.AKS.Name }) } else { @() }
-        }
         'resource show *' {
             if ($id.EndsWith('/virtualMachineInstances/default')) {
                 @{
@@ -328,7 +323,7 @@ function az {
             else {
                 $useCase = if ($id.Contains('/connectedClusters/')) { 'AKS' } else { 'BicepVM' }
                 @{
-                    id = $id; kind = 'HCI'
+                    id = $(if ($state.WrongAKSId -and $id.Contains('/connectedClusters/')) { 'wrong-cluster-id' } else { $id }); kind = 'HCI'
                     tags = $(if ($state.ManagedTags) {
                         @{ Workshop = 'AzureLocalDisconnectedDemo'; Purpose = 'Disposable'; UseCase = $useCase }
                     } else { @{} })
@@ -346,21 +341,7 @@ function az {
             @{}
         }
         'stack-hci-vm restart *' { $state.Writes.Add('ManagedVM:Restart'); @{} }
-        'aksarc create *' { $state.Writes.Add('ManagedAKS:Create'); @{ provisioningState = $state.AKSState } }
         'aksarc show *' { @{ provisioningState = $state.AKSState } }
-        'aksarc delete *' {
-            $state.Writes.Add('ManagedAKS:Delete')
-            $state.AKSExists = $state.AKSDeleteStuck
-            @{}
-        }
-        'aksarc list *' { if ($state.AKSExists) { @(@{ name = $c.AKS.Name }) } else { @() } }
-        'aksarc nodepool scale' { $state.Writes.Add('ManagedAKS:Scale'); @{} }
-        'aksarc nodepool show' {
-            @{
-                count = $state.PoolCount; provisioningState = 'Succeeded'
-                status = @{ readyReplicas = @(@{ count = $state.PoolReady }) }
-            }
-        }
         'aksarc nodepool list' { @(@{ name = 'nodepool1' }) }
         default { throw "Unexpected Azure CLI route: $route" }
     }
@@ -521,7 +502,7 @@ try {
         $state.CliMode = 'WrongSubscription'
         Assert-Throws { & $readiness -ConfigPath $configPath -SkipVM -SkipKubernetes } 'Wrong CLI cloud'
     }
-    foreach ($skip in @(@{}, @{ SkipVM = $true }, @{ SkipKubernetes = $true })) {
+    foreach ($skip in @(@{}, @{ SkipKubernetes = $true })) {
         Invoke-Case "Workload readiness requires the RG with switches: $($skip.Keys -join ',')" {
             $state.CliGroupMissing = $true
             Assert-Throws { & $readiness -ConfigPath $configPath @skip } 'ResourceGroupNotFound'
@@ -529,6 +510,15 @@ try {
                 $_[0] -in 'stack-hci-vm', 'aksarc'
             }).Count -eq 0) 'Missing RG allowed workload probes.'
         }
+    }
+    Invoke-Case 'AKS readiness uses the existing cluster RG before the sandbox RG exists' {
+        $state.CliGroupMissing = $true
+        $state.ManagedTags = $false
+        & $readiness -ConfigPath $configPath -SkipVM
+        $shows = @($state.AzCalls | Where-Object { $_[0] -eq 'aksarc' -and $_[1] -eq 'show' })
+        Assert-True ($shows.Count -eq 1 -and $shows[0] -contains 'rg-azurelocal-cluster-KEEP' -and
+            $shows[0] -contains 'localbox-aks') 'Readiness targeted the sandbox or a new cluster.'
+        Assert-True (@($state.AzCalls | Where-Object { $_[0] -eq 'group' }).Count -eq 0) 'AKS readiness requires the sandbox RG.'
     }
     Invoke-Case 'RG cleanup WhatIf never writes' {
         & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -WhatIf
@@ -658,60 +648,48 @@ try {
         & $vmAction -ConfigPath $configPath -Action Start -Confirm:$false
         Assert-True (($state.Writes -join ',') -eq 'ManagedVM:Start') 'Local control-plane lifecycle did not execute.'
     }
-    Invoke-Case 'Managed AKS Create WhatIf never provisions a cluster' {
-        & $aksAction -ConfigPath $configPath -Action Create -WhatIf
-        Assert-True ($state.Writes.Count -eq 0) 'AKS WhatIf provisioned infrastructure.'
-    }
-    Invoke-Case 'Managed AKS creation calls aksarc with local infrastructure references' {
-        & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false
-        Assert-True (($state.Writes -join ',') -eq 'ManagedAKS:Create') 'AKS was not created through the resource provider.'
-        $calls = @($state.AzCalls | Where-Object { $_[0] -eq 'aksarc' -and $_[1] -eq 'create' })
-        Assert-True ($calls.Count -eq 1 -and $calls[0] -contains '--custom-location' -and
-            $calls[0] -contains '--vnet-ids' -and $calls[0] -contains '--aad-admin-group-object-ids') 'LocalBox AKS creation parameters incorrect.'
-    }
-    Invoke-Case 'Disconnected AKS creation does not send an Entra group' {
-        Set-Content $configPath -Value ($template.Replace("Mode = 'LocalBoxConnected'", "Mode = 'Disconnected'").
-            Replace("CloudName = 'AzureCloud'", "CloudName = 'local-appliance'").
-            Replace('https://management.azure.com/', 'https://arm.lab.example/'))
-        & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false
-        $calls = @($state.AzCalls | Where-Object { $_[0] -eq 'aksarc' -and $_[1] -eq 'create' })
-        Assert-True ($calls.Count -eq 1 -and $calls[0] -notcontains '--aad-admin-group-object-ids') 'Disconnected create sent an Entra dependency.'
-    }
-    Invoke-Case 'Managed AKS creation refuses to adopt an existing cluster' {
-        $state.AKSExists = $true
-        Assert-Throws { & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false } 'already exists'
-        Assert-True ($state.Writes.Count -eq 0) 'Existing cluster was redeployed.'
-    }
-    Invoke-Case 'Managed AKS node scaling verifies requested and ready node counts' {
-        & $aksAction -ConfigPath $configPath -Action ScaleNodePool -NodeCount 2 -Confirm:$false
-        Assert-True (($state.Writes -join ',') -eq 'ManagedAKS:Scale') 'Node scaling did not use AKS resource provider.'
-    }
-    Invoke-Case 'Managed AKS node scaling fails when nodes are not ready' {
-        $state.PoolReady = 1
-        Assert-Throws { & $aksAction -ConfigPath $configPath -Action ScaleNodePool -NodeCount 2 -Confirm:$false } 'node-pool verification failed'
-    }
-    Invoke-Case 'Managed AKS rejects an unowned cluster before scaling' {
+    Invoke-Case 'Existing AKS inspection is read-only and needs no disposable tags or sandbox RG' {
         $state.ManagedTags = $false
-        Assert-Throws { & $aksAction -ConfigPath $configPath -Action ScaleNodePool -NodeCount 2 -Confirm:$false } 'disposable AKS tags'
-        Assert-True ($state.Writes.Count -eq 0) 'Unowned cluster was scaled.'
+        $state.CliGroupMissing = $true
+        & $aksAction -ConfigPath $configPath -Action Inspect
+        Assert-True ($state.Writes.Count -eq 0) 'Existing cluster was changed.'
+        $reads = @($state.AzCalls | Where-Object { $_[0] -eq 'aksarc' })
+        Assert-True ($reads.Count -eq 2) 'Expected cluster and node pool inspection.'
+        foreach ($read in $reads) {
+            Assert-True ($read -contains 'rg-azurelocal-cluster-KEEP' -and $read -contains 'localbox-aks') 'Wrong existing AKS scope.'
+        }
     }
-    Invoke-Case 'Managed AKS does not accept a failed provisioning state' {
+    foreach ($action in 'Create', 'ScaleNodePool', 'Remove') {
+        Invoke-Case "Existing AKS refuses former infrastructure action: $action" {
+            Assert-Throws { & $aksAction -ConfigPath $configPath -Action $action } 'ValidateSet'
+            Assert-True ($state.AzCalls.Count -eq 0 -and $state.Writes.Count -eq 0) 'Rejected action contacted or changed the cluster.'
+        }
+    }
+    Invoke-Case 'Existing AKS inspection rejects a mismatched ARM identity' {
+        $state.WrongAKSId = $true
+        Assert-Throws { & $aksAction -ConfigPath $configPath } 'identity does not match'
+    }
+    Invoke-Case 'Existing AKS does not accept a failed provisioning state' {
         $state.AKSState = 'Failed'
-        Assert-Throws { & $aksAction -ConfigPath $configPath -Action Create -Confirm:$false } 'not successfully provisioned'
+        Assert-Throws { & $aksAction -ConfigPath $configPath } 'not successfully provisioned'
     }
-    Invoke-Case 'Managed AKS Remove WhatIf performs no delete' {
-        & $aksAction -ConfigPath $configPath -Action Remove -WhatIf
-        Assert-True ($state.Writes.Count -eq 0) 'AKS Remove WhatIf deleted infrastructure.'
+    Invoke-Case 'Existing AKS requires its explicit infrastructure RG' {
+        Set-Content $configPath -Value ($template.Replace("        ResourceGroup = 'rg-azurelocal-cluster-KEEP'", ''))
+        Assert-Throws { & $aksAction -ConfigPath $configPath } 'Set AKS.ResourceGroup'
     }
-    Invoke-Case 'Managed AKS deletion uses the control plane and verifies absence' {
-        $state.AKSExists = $true
-        & $aksAction -ConfigPath $configPath -Action Remove -Confirm:$false
-        Assert-True (($state.Writes -join ',') -eq 'ManagedAKS:Delete' -and -not $state.AKSExists) 'AKS cleanup was not verified.'
+    Invoke-Case 'Existing AKS rejects placement in the disposable RG' {
+        Set-Content $configPath -Value ($template.Replace("ResourceGroup = 'rg-azurelocal-cluster-KEEP'", "ResourceGroup = 'rg-azldemo-test'"))
+        Assert-Throws { & $aksAction -ConfigPath $configPath } 'separate from the disposable sandbox'
     }
-    Invoke-Case 'Managed AKS deletion fails if its resource is still listed' {
-        $state.AKSExists = $true
-        $state.AKSDeleteStuck = $true
-        Assert-Throws { & $aksAction -ConfigPath $configPath -Action Remove -Confirm:$false } 'still listed'
+    Invoke-Case 'RG cleanup protects the configured AKS RG even with sandbox tags and prefix' {
+        Set-Content $configPath -Value ($template.Replace("ResourceGroup = 'rg-azurelocal-cluster-KEEP'", "ResourceGroup = 'rg-azldemo-test'"))
+        Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false } 'must not be the existing AKS resource group'
+        Assert-True ($state.Writes.Count -eq 0) 'Shared cluster RG was deleted.'
+    }
+    Invoke-Case 'RG cleanup refuses unexpected Kubernetes resources in the sandbox' {
+        $state.CloudMode = 'ClusterInSandbox'
+        Assert-Throws { & $cleanup -ConfigPath $configPath -ConfirmResourceGroupName 'rg-azldemo-test' -Confirm:$false } 'Kubernetes cluster resources are present'
+        Assert-True ($state.Writes.Count -eq 0) 'Sandbox containing a cluster was deleted.'
     }
     Invoke-Case 'Bicep WhatIf does not compile, prompt or deploy' {
         & $bicepDeploy -ConfigPath $configPath -Action Deploy -WhatIf
@@ -938,6 +916,21 @@ try {
         $deletes = @($state.Calls | Where-Object { $_ -contains 'delete' })
         Assert-True ($deletes.Count -eq 1 -and $deletes[0] -contains 'azldemo-workload' -and
             $deletes[0] -contains '--wait=true') 'Wrong namespace cleanup command.'
+        Assert-True ($state.Namespace -eq '' -and $state.AzCalls.Count -eq 0 -and
+            $state.Writes.Count -eq 0) 'Cleanup changed AKS infrastructure or left the namespace.'
+    }
+    Invoke-Case 'Kubernetes cleanup is idempotent when the namespace is absent' {
+        $state.Namespace = ''
+        & $kubernetes -ConfigPath $configPath -Action Remove -Confirm:$false
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'delete' }).Count -eq 0) 'Absent namespace caused a deletion.'
+    }
+    Invoke-Case 'Kubernetes cleanup fails explicitly if the namespace remains' {
+        $state.NamespaceDeleteStuck = $true
+        Assert-Throws { & $kubernetes -ConfigPath $configPath -Action Remove -Confirm:$false } 'demo namespace still exists'
+    }
+    Invoke-Case 'Kubernetes cleanup WhatIf never deletes the namespace' {
+        & $kubernetes -ConfigPath $configPath -Action Remove -WhatIf
+        Assert-True (@($state.Calls | Where-Object { $_ -contains 'delete' }).Count -eq 0) 'Cleanup WhatIf deleted the namespace.'
     }
     $results | Format-Table -AutoSize -Wrap
     $failures = @($results | Where-Object Result -NE 'PASS')

@@ -145,16 +145,17 @@ these are not evidence of applied policy.
    compare a managed HCI VM's resource with guest-management status. The Arc
    inventory is not simply a list of the cluster's physical/nested hosts.
 3. Open **Kubernetes services / Azure Arc > Kubernetes clusters** as available.
-   Select an existing **AKS on Azure Local workload cluster**, if one is deployed.
+   Select existing **`localbox-aks`** in the Azure Local cluster RG.
    Show its custom location, logical network, Kubernetes version, provisioning
    status and node pools. Verify its resource/provider identity instead of
    inferring "AKS on Azure Local" from its name alone.
 4. Separate AKS-enabled infrastructure from an actual workload cluster, and AKS
    control-plane/worker VMs from application pods. They run on Azure Local even
    though LocalBox is managed through public ARM; this is not regular cloud AKS.
-5. If no workload cluster exists yet, show the infrastructure readiness and
-   explain that [section 05](../05-local-kubernetes/README.md) creates a dedicated
-   disposable one. Never adopt or scale a shared management/system cluster.
+5. Explain that [section 05](../05-local-kubernetes/README.md) reuses this workload
+   cluster but changes only an isolated application namespace. Do not scale its
+   pools or delete the service. If it is unavailable, stop and resolve access/
+   health with the operator; no replacement cluster is created by the workshop.
 
 **Screenshots to capture:** managed VM inventory, the demo VM/Arc machine details,
 and actual AKS cluster overview/node pools or clearly labelled "not yet deployed"
@@ -180,7 +181,7 @@ Before provisioning, point to the existing resources that populate
 | `BicepVM.ImageId` | Supported, successfully provisioned Windows image |
 | `BicepVM.StoragePathId` | Existing storage path with available capacity |
 | `BicepVM.LogicalNetworkId` / `DnsServers` | Intended network, guest addressing and reachable AD DNS |
-| `AKS.CustomLocationId` / `LogicalNetworkId` / `Location` | Intended AKS placement/network; verify AKS-specific requirements too |
+| `AKS.Name` / `ResourceGroup` | Existing localbox-aks in the Azure Local cluster RG; inspect actual placement/network read-only |
 
 - Audience can identify outer hosting resources, cluster hosts, shared platform
   resources, managed guests and Kubernetes workloads without confusing them.

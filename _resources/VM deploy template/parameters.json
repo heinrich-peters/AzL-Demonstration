@@ -1,0 +1,41 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "name": {
+            "value": "W20205SDN"
+        },
+        "location": {
+            "value": "eastus"
+        },
+        "customLocationId": {
+            "value": "/subscriptions/<your-subscription-id>/resourceGroups/<your-resource-group>/providers/Microsoft.ExtendedLocation/customLocations/<your-custom-location-name>"
+        },
+        "adminUsername": {
+            "value": "localAdmin"
+        },
+        "securityType": {
+            "value": "Standard"
+        },
+        "adminPassword": {
+            "value": null
+        },
+        "domainToJoin": {
+            "value": "jumpstart.local"
+        },
+        "orgUnitPath": {
+            "value": "OU=AzL-VMs,DC=jumpstart,DC=local"
+        },
+        "domainUsername": {
+            "value": "vmjoiner"
+        },
+        "domainPassword": {
+            "value": null
+        },
+        "resourceTags": {
+            "value": {
+                "Purpose": "Demonstration"
+            }
+        }
+    }
+}

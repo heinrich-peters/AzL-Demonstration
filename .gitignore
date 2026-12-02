@@ -1,0 +1,6 @@
+Workshop.local.psd1
+*.kubeconfig
+kubeconfig*
+*.pem
+*.pfx
+*.key

@@ -99,6 +99,14 @@ VM lifecycle is `05`, Update Manager is `07`, Policy is `08` and Kubernetes is `
 
 ## Start here
 
+The [PowerPoint demo companion](PPTX/Azure-Local-Live-Demo-Companion.pptx)
+follows the workshop with short chapter cues, main takeaways, presenter notes and
+a hidden, clickable screenshot-backup appendix. Run it beside the live demos;
+recorded public-Azure evidence is labelled rather than presented as disconnected
+results. Keep the repository alongside the deck for its relative runbook links.
+Rebuild it on Windows with desktop PowerPoint using
+[`New-WorkshopPresentation.ps1`](PPTX/New-WorkshopPresentation.ps1).
+
 1. Copy [Workshop.example.psd1](Workshop.example.psd1) to `Workshop.local.psd1`.
    Set the explicit `ControlPlane` target, managed VM resource IDs, AKS configuration
    and AD metadata. Passwords are runtime credentials, never configuration values.

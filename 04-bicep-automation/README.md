@@ -3,7 +3,10 @@
 ## One VM, one control-plane management model (4 minutes)
 
 [main.bicep](main.bicep) creates an **Azure Local-managed VM**, its managed NIC
-and HCI machine/VM-instance resources. It references an existing Azure Local image,
+and HCI machine/VM-instance resources, enables guest management and deploys the
+**`WindowsOpenSSH`** Arc machine extension. A Bicep-declared Custom Script Extension
+also installs **BGInfo** and registers a per-user desktop refresh at every
+interactive logon. It references an existing Azure Local image,
 logical network, storage path and custom location. It does not create an Azure
 IaaS VM or call native Hyper-V commands.
 
@@ -33,17 +36,28 @@ the release's supported resource schemas. The wrapper deliberately refuses
   Azure Local ARM region (`BicepVM.Location`), Windows computer name,
   local administrator username and full resource IDs.
   **No hostnames, Hyper-V GUIDs, VHDX-copy paths or host credentials are required.**
-- Stage a supported generalized Windows image through Azure Local image management.
+- Stage a supported generalized **x64 Windows image with Desktop Experience**
+  through Azure Local image management. BGInfo needs a desktop; Server Core is
+  rejected explicitly by the installer.
   It must support unattended first boot and the Azure Local VM configuration
   agent. Configure local AD DNS servers in `BicepVM.DnsServers`; ensure the
   logical network has available IPs and routing to AD. The VM uses 2 vCPUs / 4 GiB.
 - Keep shared image/network/custom-location/storage-path assets outside the
   disposable RG and on the same Azure Local instance. Delegate the required
   use/read permissions across resource scopes.
-- With `-JoinDomain`, the template enables guest management and deploys
-  `Microsoft.Compute/JsonADDomainExtension` as an Arc machine extension.
-  Without that switch, guest management remains disabled (`provisionVMAgent=false`)
-  and the VM is created without a domain join extension.
+- Guest management is always enabled (`provisionVMAgent=true`) because the template
+  installs **`Microsoft.Azure.OpenSSH/WindowsOpenSSH`**, handler **`3.0.1.0`**
+  with minor-version upgrades allowed, as an Arc machine extension. Stage/rehearse
+  the connected guest agent and extension delivery before the workshop.
+  No separate portal installation or extension-install command is required.
+- With `-JoinDomain`, the template also deploys
+  `Microsoft.Compute/JsonADDomainExtension`. Without that switch, it still enables
+  guest management and installs OpenSSH, but does not join AD.
+- For BGInfo, allow the guest's deployment-time HTTPS download from
+  **`https://download.sysinternals.com/files/BGInfo.zip`** and normal Microsoft
+  code-signing certificate validation. This is the chosen **connected LocalBox**
+  installation source, not a disconnected package-delivery demonstration.
+  Login refreshes use only the installed files and need no public download.
 - Before joining, have the AD operator record whether `BicepVM.ComputerName`
   already exists in `DomainJoin.OUPath`, including any preexisting object GUID
   and DNS records. After joining, record the actual computer GUID/DNS name/IP.
@@ -99,6 +113,62 @@ No plaintext password file or CLI argument is used. Deployment mode is
 Review the actual ARM what-if before every rerun. A successful ARM deployment
 is not proof of guest application readiness or domain membership.
 Omit `-JoinDomain` and `-DomainCredential` for a workgroup-only VM deployment.
+OpenSSH and BGInfo are included in both deployment paths. The dependency order is
+**VM instance -> WindowsOpenSSH -> configureBGInfo -> optional domain join**,
+so the domain-join reboot cannot interrupt either installation.
+Review **`WindowsOpenSSH`** and **`configureBGInfo`** in ARM what-if and verify
+their provisioning states are **Succeeded** in the machine's **Extensions** list.
+The [Arc SSH walkthrough](../05-local-vm-lifecycle/README.md#connect-to-the-windows-guest-via-ssh-4-minutes)
+uses this extension; installing it alone does not establish an Arc relay connection.
+
+### BGInfo installation and every-login refresh
+
+[main.bicep](main.bicep) embeds [Install-BGInfo.ps1](Install-BGInfo.ps1) into the
+**`configureBGInfo`** extension, publisher **`Microsoft.Compute`**, type
+**`CustomScriptExtension`**, handler **`1.10`**. There is no separate install
+command, script-hosting endpoint or download of our PowerShell code.
+The installer runs in the guest as SYSTEM, verifies the downloaded x64 binary's
+**valid Microsoft Authenticode signature**, and installs into
+**`C:\Program Files\AzLDemo\BGInfo`** on a default Windows installation.
+
+It creates the machine-wide startup value
+**`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run\AzLDemoBGInfo`**.
+At each subsequent **interactive Windows desktop logon**, including local and
+domain users, Windows runs **`Update-BGInfo.ps1` as that user**, without elevation.
+The updater invokes BGInfo with **`/timer:0`** to apply current default system
+information to the desktop background and exits. It does not merely display a
+popup, and it does not try to change a user's wallpaper from SYSTEM/session 0.
+Temporary bitmap output and logs use the user's
+**`%LOCALAPPDATA%\AzLDemo\BGInfo`** directory, not the protected install directory.
+
+**Acceptance on the demo guest:**
+
+1. After deployment/reboot, sign in to a guest **desktop** and allow Windows
+   startup processing to complete. Confirm the background shows that guest's
+   computer name and current system information.
+2. Check **`%LOCALAPPDATA%\AzLDemo\BGInfo\Update-BGInfo.log`** for a new timestamp
+   and `Updated <bitmap-path>` entry. The updater checks BGInfo exit status,
+   its error log and that the configured desktop bitmap was freshly written.
+3. Sign out and sign in again; confirm the log gains a fresh update. Repeat
+   with an approved **non-administrator** desktop account to verify all-user
+   coverage and that each profile has its own output/log directory.
+4. An SSH, service or network-only logon does **not** start Explorer's desktop
+   startup entries. SSH success is not evidence that the wallpaper was applied.
+   The installer does not change an already-open desktop; sign out/in to test.
+
+Failures are recorded in **`Update-BGInfo.log`** and, when BGInfo reports one,
+**`BGInfo-errors.log`** in that same per-user directory. Do not hide errors using
+`/silent`. If startup/script policy or an enforced wallpaper GPO prevents the
+refresh, resolve that specific policy with its owner; do not disable shared GPOs.
+The logon PowerShell process uses `RemoteSigned`; higher-priority execution
+policies still apply. Use the default BGInfo per-user layout for this fresh VM;
+custom `.bgi` layouts are not deployed.
+
+Reinstallation updates the same owned files/startup value rather than adding
+duplicates. The installer refuses a preexisting install directory without its
+**`.azldemo-bginfo`** ownership marker. Keep the installation files protected by
+the normal Program Files permissions. Removing the Custom Script Extension
+alone does **not** undo the installed files or startup entry.
 
 ### Recorded template and deployment evidence
 
@@ -114,6 +184,9 @@ The **completed online ARM deployment** below reports successful operations for
 the machine, NIC, VM instance and `domainJoinExtension`. This is recorded
 deployment evidence, not proof of present-day guest health, secure-channel health
 or exact AD OU placement.
+This older capture does not show the newly added `WindowsOpenSSH` or
+`configureBGInfo` resources;
+capture its successful provisioning in the next rehearsal.
 
 ![Completed Bicep deployment including domain join extension](../_images/VM%20-%20Bicep%20Deployment%20Success.png)
 
@@ -147,10 +220,14 @@ parameter injection and exact API/what-if support must be rehearsed for that
 release; do not copy public-cloud parameters or put passwords in command history.
 The public wrapper is not evidence that this exact template has been tested on
 an appliance. No fallback to host-level VM creation is part of this workshop.
-In particular, the connected Arc domain join extension sample is not proof of
+In particular, the connected Arc OpenSSH, BGInfo and domain join extension samples are not proof of
 disconnected extension support. Validate the specific handler, agent, local
 extension delivery and resource API against the appliance release before claiming
-the same domain join deployment works offline.
+the same extension deployment works offline. The public Arc SSH connection in
+chapter 05 remains an online LocalBox comparison.
+For a real disconnected installation, first provide an approved locally staged
+BGInfo package and validate local Custom Script Extension delivery; this public
+download installer is not an offline workflow.
 
 ## Deployment-time AD join (9 minutes)
 
@@ -165,7 +242,8 @@ This is **not** an Azure IaaS `Microsoft.Compute/virtualMachines` resource.
   domain controllers with working routing, time synchronization and AD ports.
 - Pre-create the OU and delegate the joiner only the required computer-account
   permissions. The client does no AD queries and needs no RSAT or WinRM access.
-- The extension explicitly waits for VM-instance provisioning. Guest management
+- The extension waits for BGInfo installation, which follows OpenSSH and VM-instance
+  provisioning, so domain-join reboot does not overlap software installation. Guest management
   is enabled, so the guest also needs the supported connected Arc agent/extension
   endpoints in LocalBox. Do not equate guest AD connectivity with Arc readiness.
 - The password is passed as a runtime `SecureString` to an `@secure()` Bicep
@@ -209,6 +287,10 @@ its data and the cleanup inventory.
 If extension provisioning fails after VM creation, inspect the existing
 deployment and extension error before recovery; do not blindly rerun as a new
 creation or adopt another computer account.
+For a VM created with an older template, first check whether guest management is
+already enabled. Do not assume redeploying this template can change a
+creation-time agent setting; use the supported guest-management enablement workflow
+if needed. Do not delete/recreate an existing guest just to add SSH.
 
 ## Optional legacy guest AD join and verification
 
@@ -311,7 +393,8 @@ configuration manager. Do not present Hyper-V PowerShell Direct as the platform.
 
 ## Cleanup / evidence (4 minutes)
 
-Section 10 deletes the managed VM/NIC and provider-owned storage with the
+Section 10 deletes the managed VM/NIC, `WindowsOpenSSH` and `configureBGInfo`
+extensions and provider-owned storage with the
 disposable RG. Shared platform resources stay outside the RG.
 The guest's AD computer account is external: after confirming VM deletion,
 have the delegated AD admin remove the **demo-created** computer
@@ -324,7 +407,14 @@ Follow [the exact AD/DNS and external cleanup checklist](../10-scoped-cleanup/RE
 for manual steps and verification. No OU, joiner, domain, GPO or shared image is
 deleted. Close the credential-holding process after the remaining verification;
 never export credentials or log deployment inputs.
+BGInfo's startup entry, binaries and per-user bitmaps/logs disappear with the
+deleted guest. If retaining it, follow section 10's explicit BGInfo uninstall/
+wallpaper-restoration checklist; removing the extension alone is insufficient.
 
 Still to capture: Bicep resource references, ARM what-if, post-reboot guest
 domain/secure-channel verification and AD object absence after cleanup. The
 recorded AD tree above covers account placement only; redact secrets in all evidence.
+Also capture the BGInfo background and fresh login log entries for the same guest.
+
+References: [BGInfo behavior and options](https://learn.microsoft.com/en-us/sysinternals/downloads/bginfo),
+[Arc Custom Script Extension through ARM](https://learn.microsoft.com/en-us/azure/azure-arc/servers/manage-vm-extensions-template#deploy-the-custom-script-extension).

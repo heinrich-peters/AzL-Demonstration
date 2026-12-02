@@ -108,6 +108,7 @@ else {
         $outputValues[$name] = $value
     }
     Write-Host 'ARM deployment succeeded. Use the VM resource in the portal/CLI for lifecycle.'
+    Write-Host 'BGInfo is installed and registered for each interactive desktop logon. Verify wallpaper refresh in a guest desktop session; SSH logon does not start the desktop hook.'
     if ($JoinDomain) {
         Write-Host 'Domain join extension provisioning succeeded as part of deployment; it can reboot the guest. Verify guest domain membership, secure channel and OU placement after recovery.'
     }

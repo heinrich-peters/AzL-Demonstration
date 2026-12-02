@@ -33,6 +33,7 @@ The outer Azure VM, billing and remote access also remain cloud dependencies.
 | Subscriptions / RGs / governance | Public portal comparison | Local subscriptions, RGs and supported governance through local ARM |
 | Access levels | Entra PIM group activation with Azure RBAC, explicitly online | Local RBAC with the supported local identity integration; not cloud Entra sign-in/PIM |
 | VM provisioning and lifecycle | Azure Local-managed VM via portal/Bicep/`stack-hci-vm` | Local portal/API and Azure Local resource providers |
+| Windows guest access | Bicep installs OpenSSH; connect through the public Azure Arc relay with separate guest authentication | Validate local extension delivery/remoting support for the installed release; the public relay is not an offline access path |
 | Networking / SDN | Managed logical networks, NICs and prepared SDN topology | Supported local networking resources and APIs |
 | Existing AKS and node pools | Read-only `az aksarc` inspection of `localbox-aks`; only demo application replicas change | Inspect existing AKS through the installed local control plane; keep shared infrastructure unchanged |
 | Guest AD join | Deployment-time domain join extension with secure runtime credentials | Guest AD/DNS required; validate extension availability against the appliance release |
@@ -68,8 +69,8 @@ boundaries above and the selected release's support matrix for commitments.
 | [01 - Portal and landing zones](01-portal-and-landing-zones/README.md) | 15 | Explain subscriptions, RGs and governance |
 | [02 - Entra-backed Azure RBAC](02-entra-rbac/README.md) | 25 | Private-browser no-access baseline, then PIM Reader/Contributor activation |
 | [03 - Cluster portal and LocalBox architecture](03-cluster-portal-tour/README.md) | 20 | Tour hosts, images, storage, logical networks/NSGs, machines and AKS prerequisites |
-| [04 - Bicep and AD automation](04-bicep-automation/README.md) | 25 | Create the managed VM through IaC and join its guest to AD |
-| [05 - Azure Local VM lifecycle](05-local-vm-lifecycle/README.md) | 20 | Review the alternative portal creation path; inspect/start/stop the existing VM |
+| [04 - Bicep and AD automation](04-bicep-automation/README.md) | 25 | Create the managed VM through IaC, install OpenSSH/BGInfo with every-desktop-login refresh and join its guest to AD |
+| [05 - Azure Local VM lifecycle](05-local-vm-lifecycle/README.md) | 20 | Review portal creation; inspect/start/stop the VM; connect via Arc SSH (online comparison) |
 | [06 - Azure Local networking / SDN](06-local-networking/README.md) | 15 | Inspect managed NIC/logical-network resources, not host switches |
 | Break | 10 | |
 | [07 - Azure Update Manager](07-update-manager/README.md) | 20 | Inspect Azure Local solution updates; distinguish guest patching and disconnected maintenance |
@@ -162,7 +163,7 @@ Capture actual results rather than relabelling a form or pre-demo baseline.
 | High | [AKS cleanup](09-local-kubernetes/README.md) | Fresh namespace absence after Remove **and** preserved localbox-aks/node pools; existing namespace baseline is not cleanup evidence |
 | High | [Scoped cleanup](10-scoped-cleanup/README.md) | Current sandbox inventory/WhatIf, verified RG/guest absence, AD computer/DNS cleanup and VIP release; supplied captures show existing objects/confirmation, not completed removal |
 | Medium | [Bicep/AD](04-bicep-automation/README.md) | ARM Preview/what-if, post-reboot guest domain/healthy secure channel and AD DN/GUID properties; the supplied directory tree covers computer presence/OU placement only |
-| Medium | [VM lifecycle](05-local-vm-lifecycle/README.md) | The same managed Bicep demo VM's ARM scope and verified Stopped then Running states; supplied control/status examples show different Windows images, not that paired transition |
+| Medium | [VM lifecycle](05-local-vm-lifecycle/README.md) | The same managed Bicep demo VM's ARM scope, paired Stopped/Running states and SSH hostname/identity; supplied control/status examples show different Windows images, not that paired transition |
 | Medium | [Update Manager](07-update-manager/README.md) | **Azure Local** solution-update inventory/details/history; completed guest assessment and prepared maintenance window/history; existing Machines view shows assessment in progress |
 | Medium | [Azure Policy](08-azure-policy/README.md) | Exact sandbox scope/definition/parameter; missing-tag denial identifying the demo assignment; successful tagged creation and verified assignment/probe cleanup |
 | Medium | [Portal/landing zones](01-portal-and-landing-zones/README.md) | LocalBox outer hosting RG, separate sandbox inventory/tags, directory/subscription filtering and admin-versus-limited-user comparison |

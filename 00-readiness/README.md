@@ -47,6 +47,23 @@ claiming a live disconnected demonstration.
   Disconnected VM images come from local shares, not public Marketplace downloads.
 - Prepare **one Azure Local-managed VM** using the portal or section 04's Bicep.
   Set `BicepVM` metadata/IDs. No Hyper-V GUIDs or host filesystem paths are needed.
+- Chapter 04 also installs **BGInfo** through Bicep. Use an x64 Windows image
+  with **Desktop Experience**, not Server Core, and allow the guest to download
+  the official Microsoft package over HTTPS during deployment. Verify background
+  refresh after interactive desktop logon, including an approved standard user;
+  SSH logon alone does not trigger it. Subsequent login refreshes use local files.
+- For [chapter 05's Windows SSH connection demo](../05-local-vm-lifecycle/README.md#connect-to-the-windows-guest-via-ssh-4-minutes),
+  stage the Windows OpenSSH client and supported Azure CLI `ssh`
+  extension. Prepare the guest's connected Arc agent/guest management, running
+  `sshd` and approved SSH authentication. Chapter 04's Bicep template enables
+  guest management and installs the guest-only `WindowsOpenSSH` extension,
+  including without `-JoinDomain`; verify its provisioning succeeds. Have the
+  subscription operator verify `Microsoft.HybridConnectivity` registration and
+  the presenter's machine-scoped authorization. Public Arc SSH requires Azure
+  connectivity and is labelled online; direct guest SSH is not demonstrated.
+  These optional guest-access prerequisites are rehearsed separately; the
+  readiness script does not install or certify them. Record all changed settings
+  for chapter 10 cleanup; do not modify shared host/network policy.
 - Reuse the existing **`localbox-aks` workload cluster** in the Azure Local
   cluster RG. Set `AKS.ResourceGroup` explicitly, separate from the disposable
   sandbox; no cluster creation, node-pool scaling, upgrades or deletion are part
@@ -63,8 +80,8 @@ claiming a live disconnected demonstration.
   `AllowLocalKubeProxy = $true`; see the [AKS proxy setup](../09-local-kubernetes/README.md#online-localbox-alternative-use-your-existing-local-proxy).
   This opt-in is rejected in Disconnected mode.
 - For deployment-time AD join, prepare an existing OU, delegated joiner and guest
-  AD/DNS connectivity. `Deploy-BicepVM.ps1 -JoinDomain` enables guest management
-  and deploys the domain join extension; the client needs neither RSAT, direct AD
+  AD/DNS connectivity. `Deploy-BicepVM.ps1 -JoinDomain` also deploys the domain
+  join extension after OpenSSH installation; the client needs neither RSAT, direct AD
   connectivity nor WinRM. Rehearse guest agent/extension connectivity for LocalBox.
   The [legacy guest workflow](../04-bicep-automation/README.md#optional-legacy-guest-ad-join-and-verification)
   remains available separately with its HTTPS/optional RSAT prerequisites.

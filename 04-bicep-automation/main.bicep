@@ -26,6 +26,8 @@ var workshopTags = {
   UseCase: 'BicepVM'
 }
 
+var bgInfoInstaller = loadTextContent('Install-BGInfo.ps1')
+
 resource nic 'Microsoft.AzureStackHCI/networkInterfaces@2024-01-01' = {
   name: '${vmName}-nic'
   location: location
@@ -83,7 +85,7 @@ resource instance 'Microsoft.AzureStackHCI/virtualMachineInstances@2024-01-01' =
       adminPassword: adminPassword
       windowsConfiguration: {
         provisionVMConfigAgent: true
-        provisionVMAgent: joinDomain
+        provisionVMAgent: true
       }
     }
     networkProfile: {
@@ -103,6 +105,41 @@ resource instance 'Microsoft.AzureStackHCI/virtualMachineInstances@2024-01-01' =
       vmConfigStoragePathId: storagePathId
     }
   }
+}
+
+resource windowsOpenSsh 'Microsoft.HybridCompute/machines/extensions@2024-07-10' = {
+  parent: machine
+  name: 'WindowsOpenSSH'
+  location: location
+  tags: workshopTags
+  properties: {
+    publisher: 'Microsoft.Azure.OpenSSH'
+    type: 'WindowsOpenSSH'
+    typeHandlerVersion: '3.0.1.0'
+    autoUpgradeMinorVersion: true
+  }
+  dependsOn: [
+    instance
+  ]
+}
+
+resource bgInfo 'Microsoft.HybridCompute/machines/extensions@2024-07-10' = {
+  parent: machine
+  name: 'configureBGInfo'
+  location: location
+  tags: workshopTags
+  properties: {
+    publisher: 'Microsoft.Compute'
+    type: 'CustomScriptExtension'
+    typeHandlerVersion: '1.10'
+    autoUpgradeMinorVersion: true
+    protectedSettings: {
+      commandToExecute: 'powershell.exe -NoLogo -NoProfile -NonInteractive -Command "$ErrorActionPreference = \'Stop\'; & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\'${base64(bgInfoInstaller)}\')))) -ExpectedComputerName \'${computerName}\'"'
+    }
+  }
+  dependsOn: [
+    windowsOpenSsh
+  ]
 }
 
 resource domainJoin 'Microsoft.HybridCompute/machines/extensions@2024-07-10' = if (joinDomain) {
@@ -127,7 +164,7 @@ resource domainJoin 'Microsoft.HybridCompute/machines/extensions@2024-07-10' = i
     }
   }
   dependsOn: [
-    instance
+    bgInfo
   ]
 }
 

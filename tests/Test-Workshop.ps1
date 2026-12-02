@@ -1076,6 +1076,9 @@ try {
         & $kubernetes -ConfigPath $configPath -Action Remove -WhatIf
         Assert-True (@($state.Calls | Where-Object { $_ -contains 'delete' }).Count -eq 0) 'Cleanup WhatIf deleted the namespace.'
     }
+    Invoke-Case 'BGInfo installation and per-user wallpaper updates pass isolated regression tests' {
+        & (Join-Path $PSScriptRoot 'Test-BGInfo.ps1')
+    }
     $results | Format-Table -AutoSize -Wrap
     $failures = @($results | Where-Object Result -NE 'PASS')
     if ($failures.Count -gt 0) { throw "$($failures.Count) of $($results.Count) workshop tests failed." }

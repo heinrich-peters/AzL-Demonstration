@@ -170,25 +170,48 @@ duplicates. The installer refuses a preexisting install directory without its
 the normal Program Files permissions. Removing the Custom Script Extension
 alone does **not** undo the installed files or startup entry.
 
+### Recorded BGInfo desktop result
+
+![Windows Server 2025 desktop with BGInfo displaying AZLBICEP01 and current guest information](../_images/VM%20create%20-%20RDP%20result%20incl.%20BGinfo.png)
+
+The supplied **2 December 2026** guest-desktop capture shows BGInfo rendered on
+**`AZLBICEP01`**, with Windows Server 2025, the recorded guest IP
+**`192.168.200.3`**, domain labels and a snapshot timestamp. This is now evidence
+of an applied background, not just successful extension provisioning.
+The visible remote-desktop connection bar is only the capture method: this does
+**not** reintroduce an RDP-over-Arc-SSH walkthrough or establish which remote
+transport was used.
+
+A single frame does **not** prove automatic execution at every login,
+non-administrator coverage, a healthy AD secure channel or exact OU placement.
+Still capture the startup registration and fresh per-user log entries across
+two logins, including an approved standard user. Treat the displayed values as
+a recorded snapshot, not live monitoring or proof of disconnected deployment.
+
 ### Recorded template and deployment evidence
 
-The **portal-generated template overview** illustrates secure password parameters,
-the HCI machine/VM instance, NIC, disk and domain join extension. It is a different
-template from this repository's Bicep: parameter names, disk resources and extension
-name can differ. Use it to explain the resource model, not as the exact parameter
-contract of the wrapper.
+The updated **online deployment Template view** is for **`azldemo-bicep-vm`**
+in **`rg-azldemo-workshop`**. Its parameter/resource names are consistent with
+this repository's Bicep: secure administrator/domain-join passwords, the
+`workshopTags`/`bgInfoInstaller` variables, managed NIC, HCI machine, `default`
+VM instance and the **`WindowsOpenSSH`**, **`configureBGInfo`** and
+**`domainJoinExtension`** resources. It shows six resource declarations, not a
+separately declared disk resource; disk configuration belongs to the VM instance.
+Use it to explain the deployed ARM representation of Bicep, not a separate
+portal-generated provisioning path. The template view alone does not prove execution.
 
-![Portal template overview with secure parameters and domain join extension](../_images/VM%20create%20-%20Template%20%28overview%29.png)
+![Deployed ARM template with secure parameters, managed VM resources and OpenSSH, BGInfo and domain join extensions](../_images/VM%20create%20-%20Template%20%28overview%29.png)
 
-The **completed online ARM deployment** below reports successful operations for
-the machine, NIC, VM instance and `domainJoinExtension`. This is recorded
-deployment evidence, not proof of present-day guest health, secure-channel health
-or exact AD OU placement.
-This older capture does not show the newly added `WindowsOpenSSH` or
-`configureBGInfo` resources;
-capture its successful provisioning in the next rehearsal.
+The updated **2 December 2026 online ARM deployment** below reports
+**Your deployment is complete**, with **OK** operations for all six resources:
+machine **`azldemo-bicep`**, NIC **`azldemo-bicep-nic`**, VM instance **`default`**,
+and extensions **`WindowsOpenSSH`**, **`configureBGInfo`** and
+**`domainJoinExtension`**. OpenSSH/BGInfo installation evidence is therefore
+already supplied. This is recorded deployment evidence, not proof of
+present-day guest health, repeated login refresh, secure-channel health or exact
+AD OU placement.
 
-![Completed Bicep deployment including domain join extension](../_images/VM%20-%20Bicep%20Deployment%20Success.png)
+![Completed Bicep deployment with OK operations for the VM, NIC, instance and all three guest extensions](../_images/VM%20-%20Bicep%20Deployment%20Success.png)
 
 The wrapper prints the four actual output strings (resource IDs and guest name)
 without table truncation, and still returns the original ARM output dictionary
@@ -411,10 +434,12 @@ BGInfo's startup entry, binaries and per-user bitmaps/logs disappear with the
 deleted guest. If retaining it, follow section 10's explicit BGInfo uninstall/
 wallpaper-restoration checklist; removing the extension alone is insufficient.
 
-Still to capture: Bicep resource references, ARM what-if, post-reboot guest
-domain/secure-channel verification and AD object absence after cleanup. The
-recorded AD tree above covers account placement only; redact secrets in all evidence.
-Also capture the BGInfo background and fresh login log entries for the same guest.
+Still to capture: ARM what-if, actual deployment output values, post-reboot guest
+domain/secure-channel verification and AD DN/GUID properties, BGInfo startup
+registration and fresh log entries across repeated/standard-user desktop logins,
+and AD object absence after cleanup. Template/resource references, successful
+extension deployment and one applied BGInfo desktop are now included.
+The recorded AD tree covers account presence/placement only; redact secrets in all evidence.
 
 References: [BGInfo behavior and options](https://learn.microsoft.com/en-us/sysinternals/downloads/bginfo),
 [Arc Custom Script Extension through ARM](https://learn.microsoft.com/en-us/azure/azure-arc/servers/manage-vm-extensions-template#deploy-the-custom-script-extension).

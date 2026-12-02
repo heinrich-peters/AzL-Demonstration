@@ -146,12 +146,25 @@ tests are not proof that this LocalBox contains a disconnected control plane.
 
 ## Recommended screenshots still missing
 
-The supplied images now cover portal hierarchy, RBAC group assignments, configured
-VM images, VM creation/deployment and lifecycle UI examples, AD guest OU placement,
-logical networks/NIC mappings, NSG forms/rules/probes, online AKS proxy setup,
-three ready application pods, LoadBalancer/VIP browser access, shared AKS inventory
-and Update Manager's machine inventory. Remaining recommended evidence is below.
-Capture actual results rather than relabelling a form or pre-demo baseline.
+**Screenshot review: 2 December 2026. All 52 supplied PNGs are now embedded.**
+Coverage includes portal hierarchy, RBAC group assignments, configured VM images,
+VM creation/deployment and lifecycle UI examples, AD guest OU placement, logical
+networks/NIC mappings, NSG forms/rules/probes, online AKS proxy setup, three ready
+application pods, LoadBalancer/VIP browser access, shared AKS inventory and
+Update Manager's machine inventory.
+
+The latest captures additionally cover:
+
+- The deployed Bicep/ARM template, including OpenSSH, BGInfo and domain join resources.
+- A completed deployment with **OK** operations for all six declared resources.
+- The Running Bicep VM alongside guest `hostname`, local-account `whoami` and IP output.
+- An applied BGInfo background on that same Windows Server guest.
+- The Policy assignment's RG scope/enforcement/required tag, missing-tag portal
+  validation, a successfully tagged storage account and a denied tag update.
+
+Those are **no longer missing**. Remaining recommended evidence is below.
+Capture actual results rather than relabelling a form, a single desktop snapshot
+or a pre-demo baseline. Prioritize High items when rehearsal time is limited.
 
 | Priority | Chapter | Recommended capture |
 | --- | --- | --- |
@@ -162,17 +175,25 @@ Capture actual results rather than relabelling a form or pre-demo baseline.
 | High | [AKS application](09-local-kubernetes/README.md) | `azldemo-workload` ownership label, `web` Deployment/image provenance and one-replica baseline paired with the supplied three-ready-pod result; Service/VIP and served page are now included |
 | High | [AKS cleanup](09-local-kubernetes/README.md) | Fresh namespace absence after Remove **and** preserved localbox-aks/node pools; existing namespace baseline is not cleanup evidence |
 | High | [Scoped cleanup](10-scoped-cleanup/README.md) | Current sandbox inventory/WhatIf, verified RG/guest absence, AD computer/DNS cleanup and VIP release; supplied captures show existing objects/confirmation, not completed removal |
-| Medium | [Bicep/AD](04-bicep-automation/README.md) | ARM Preview/what-if, post-reboot guest domain/healthy secure channel and AD DN/GUID properties; the supplied directory tree covers computer presence/OU placement only |
-| Medium | [VM lifecycle](05-local-vm-lifecycle/README.md) | The same managed Bicep demo VM's ARM scope, paired Stopped/Running states and SSH hostname/identity; supplied control/status examples show different Windows images, not that paired transition |
+| High | [Azure Policy](08-azure-policy/README.md) | Selected built-in definition JSON/name with Indexed mode and deny effect, plus verified assignment/probe cleanup in the actual Policy RG. Scope/enforcement/tag parameter, missing-tag portal validation, tagged resource success and a RequestDisallowedByPolicy tag-update error are now included |
+| Medium | [Bicep/AD](04-bicep-automation/README.md) | ARM Preview/what-if and full deployment output values; post-reboot domain/healthy secure channel and AD DN/GUID properties. Template and successful extension deployment are included; the directory tree/BGInfo domain labels do not prove secure-channel health |
+| Medium | [BGInfo](04-bicep-automation/README.md#recorded-bginfo-desktop-result) | The AzLDemoBGInfo all-user startup value and fresh per-user update logs after two desktop logins, including an approved standard user and distinct user output paths. The applied background is included; repeated/all-user execution is not yet demonstrated |
+| Medium | [VM lifecycle](05-local-vm-lifecycle/README.md) | The same Bicep VM's full machine/instance ARM IDs and paired Stopped then Running states. A Running portal/guest SSH identity view is included; the older Stop/Start controls show different Windows images, not that paired transition |
 | Medium | [Update Manager](07-update-manager/README.md) | **Azure Local** solution-update inventory/details/history; completed guest assessment and prepared maintenance window/history; existing Machines view shows assessment in progress |
-| Medium | [Azure Policy](08-azure-policy/README.md) | Exact sandbox scope/definition/parameter; missing-tag denial identifying the demo assignment; successful tagged creation and verified assignment/probe cleanup |
 | Medium | [Portal/landing zones](01-portal-and-landing-zones/README.md) | LocalBox outer hosting RG, separate sandbox inventory/tags, directory/subscription filtering and admin-versus-limited-user comparison |
 | Medium | [Readiness](00-readiness/README.md) | Successful tool/endpoint readiness output and verified CLI cloud/ARM target, with identifiers redacted |
 | Optional | [Architecture](03-cluster-portal-tour/README.md) | Labelled LocalBox outer/nested topology; documented source/release/legend for the service comparison and confirmation of actual Network Controller topology |
+| Optional | [Arc SSH](05-local-vm-lifecycle/README.md#recorded-portal-and-guest-ssh-session) | Sanitized connection invocation showing the explicit subscription/RG/machine/local user and approved host-key verification. The supplied terminal already shows the resulting guest hostname, local identity and IP, but not the initial command |
+| Optional | [Policy request details](08-azure-policy/README.md#recorded-missing-tag-validation) | Raw error/assignment reference from a submitted noncompliant create request, if rehearsed; the supplied create failure is portal validation, while the explicit RequestDisallowedByPolicy error is from a later tag update |
 
 Review all images for sensitive identifiers before sharing. Add capture dates
 and release/context captions. Only add local disconnected portal evidence if that
 control plane is actually deployed; public Azure screenshots cannot substitute.
+BGInfo exposes host/domain/network details too: keep only approved demo metadata.
+The desktop image is guest-output evidence, not an RDP-over-Arc-SSH demonstration.
+The Policy screenshots use a separate RG and a FileStorage account rather than
+the recommended StorageV2 probe. Their tag-update error is not resource deletion
+or cleanup evidence; chapter 08 explains these differences.
 
 ## Authoritative references
 

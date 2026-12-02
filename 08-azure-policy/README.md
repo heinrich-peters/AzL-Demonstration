@@ -64,6 +64,13 @@ definitions, identities, remediation tasks or cluster extensions are required.
 Use screenshots if the presenter lacks permissions or propagation is incomplete;
 do not claim a live denial that has not occurred.
 
+**Recorded scope differs from the default:** the supplied screenshots use the
+separate **`rg-azldemo-policy-workshop`** RG in the Sandbox subscription, not
+the default **`rg-azldemo-workshop`** used by the VM examples. This is a recorded
+isolated Policy rehearsal. For live work, verify the approved actual scope and
+record its exact assignment/probe IDs; do not silently change the VM sandbox
+configuration or adopt resources merely because their names match a screenshot.
+
 ## 2. Assign one narrowly scoped guardrail (5 minutes)
 
 1. In the presenter's portal, open **Policy > Definitions**. Find the built-in
@@ -86,6 +93,20 @@ For the live slot, use the already rehearsed assignment rather than waiting
 for fresh propagation. Public compliance reporting can be discussed separately,
 but is asynchronous and is not the local disconnected compliance experience.
 
+### Recorded assignment and required-tag parameter
+
+![Online Policy assignment azldemo-require-policy-tag scoped to the separate Policy workshop resource group](../_images/AzPolicy%20-%20Assignment.png)
+
+![Policy assignment details showing Default enforcement and tagName Workshop](../_images/AzPolicy%20-%20Details.png)
+
+These **online Azure Portal** captures show **`azldemo-require-policy-tag`**
+at **`Sandbox/rg-azldemo-policy-workshop`**, enforcement **Default**, and
+**`tagName="Workshop"`**. The assignment ID is redacted: retain the real ID
+privately for verification and cleanup. The definition's JSON/name is not shown,
+so still capture **View definition** to confirm the intended built-in, `Indexed`
+mode and `deny` effect. Visible compliance/exemption/remediation controls are
+public-portal UI, not evidence that these features are supported disconnected.
+
 ## 3. Show a denied request (4 minutes)
 
 1. In **Create storage account**, select the configured sandbox subscription/RG
@@ -104,6 +125,18 @@ An AuthorizationFailed, unavailable region, invalid name or image/provider
 failure is **not** evidence of this policy working. If creation unexpectedly
 succeeds, stop, record the created resource for cleanup and investigate scope,
 definition, enforcement and propagation. Do not repeatedly create more probes.
+
+### Recorded missing-tag validation
+
+![Storage account Review and create page failing validation on the Tags step in the Policy workshop resource group](../_images/AzPolicy%20-%20Create%20SA%20fail%20-%20Overview.png)
+
+![Empty storage-account Tags form identifying azldemo-require-policy-tag and linking to Policy details](../_images/AzPolicy%20-%20Create%20SA%20fail%20-%20Tags.png)
+
+The review page reports **Validation failed** on **Tags** in the recorded Policy
+RG. The empty Tags page identifies **`azldemo-require-policy-tag`** and offers
+**Policy details**. This demonstrates portal validation tied to the assignment,
+not an RBAC denial. These two frames do not show a submitted ARM create request's
+raw error/assignment ID; do not label them as that backend error response.
 
 ## 4. Correct the request and succeed (4 minutes)
 
@@ -124,6 +157,29 @@ This policy does not inspect nginx images or Kubernetes pods. Kubernetes
 admission/Policy integration is a separate capability with additional
 prerequisites. Do not install it or assign policy to shared `localbox-aks`.
 
+### Recorded tagged resource and denied tag removal
+
+![Storage account sa2work in the Policy workshop resource group showing Succeeded and the required Workshop tag](../_images/AzPolicy%20-%20Create%20SA%20work%20-%20Result.png)
+
+The online **`sa2work`** resource shows provisioning **Succeeded** in
+**`rg-azldemo-policy-workshop`**, with
+**`Workshop=AzureLocalDisconnectedDemo`**. This supplies the successful tagged
+resource result. It is a **FileStorage** account, not the runbook's recommended
+`StorageV2` probe, and no `Purpose` tag is visible. Its networking/security
+settings and an identical caller/request across the failed/successful attempts
+are not established by this view. Do not copy its name, account kind or omitted
+tags into a fresh demonstration; follow the secure disposable-probe steps above.
+
+![Tag update rejected with RequestDisallowedByPolicy naming sa2work and azldemo-require-policy-tag](../_images/AzPolicy%20-%20Error%20Tag%20Delete.png)
+
+Despite the filename, this is **a failed tag change**, not failed deletion of the
+storage account or RG. The details report **`RequestDisallowedByPolicy`** for
+**`sa2work`**, naming **`azldemo-require-policy-tag`**; the notification says
+**Failed to assign tags**. It illustrates the guardrail also rejecting a tag
+update that would leave the resource noncompliant. The earlier **Deployment
+succeeded** notification is a separate operation. Keep the required tag during
+cleanup; do not repeat tag removal on existing/shared resources.
+
 ## 5. Reset and hand off to Kubernetes (3 minutes)
 
 1. In Policy assignments, verify the recorded ID/name/scope and delete **only**
@@ -142,13 +198,23 @@ In the 10-minute short version, use a prestaged assignment: model/scope 2,
 denial 3, compliant creation 3, reset 2 minutes. Use prepared evidence if
 provisioning or propagation would exceed the slot; still verify actual cleanup.
 
-## Screenshots to capture
+If you used the recorded separate Policy RG, verify assignment/probe absence
+**there**, not only in the VM sandbox. Deleting the configured VM sandbox in
+chapter 10 does not clean a different RG. Preserve unrelated resources and do
+not delete an entire separate RG merely because it appears in these captures.
 
-- Definition/effect, exact RG assignment scope, enforcement and tag parameter.
-- Denied request details naming the demo assignment, then successful tagged resource.
+## Screenshots still to capture
+
+- The selected built-in definition JSON/name, `Indexed` mode and `deny` effect.
+- Optional: a submitted noncompliant create request's error details identifying
+  the assignment, to complement the supplied portal validation captures.
 - Verified removal of the demo assignment and probe.
 - A local portal capture only if the disconnected control plane is actually present.
   Label public-Azure evidence explicitly and redact sensitive identifiers.
+
+Assignment scope/enforcement/tag parameter, missing-tag portal validation,
+the successful tagged resource and an explicit tag-update Policy denial are
+now supplied; they do not need replacement merely to fill the screenshot list.
 
 ## References
 

@@ -35,6 +35,10 @@ Boundaries:
 Return to the **presenter's** PowerShell process and verify its account/context.
 Confirm [chapter 08's demo Policy assignment and storage probe](../08-azure-policy/README.md#5-reset-and-hand-off-to-kubernetes-3-minutes)
 were removed; do not remove inherited or operational policies.
+The recorded Policy screenshots use **`rg-azldemo-policy-workshop`**, a separate
+RG from the default VM sandbox. If you used that variant, verify its exact
+assignment/probe removal separately; the configured sandbox deletion below
+cannot remove resources in another RG.
 First complete [AKS application cleanup](../09-local-kubernetes/README.md): delete
 the workshop-owned `azldemo-workload` namespace and verify absence. Confirm
 `localbox-aks` still exists with its existing node pools. **Never delete this
@@ -136,7 +140,7 @@ Use your configured domain/OU, not the example's placeholder domain.
 | Sandbox RG **`DemoResourceGroup`** | Run the guarded RG cleanup above and verify exact RG absence |
 | Managed VM **`BicepVM.Name`**, instance **`default`**, NIC **`<BicepVM.Name>-nic`**, extension **`domainJoinExtension`** | RG/provider deletion should remove the actual Azure Local guest and its provider-owned disks. Verify absence in Azure Local managed VM/NIC inventory and have the platform operator check the recorded backing disk/IP allocations if necessary. Do not delete the shared storage path/image or remove VHDX files/backing VMs manually |
 | Bicep-deployed guest extension **`WindowsOpenSSH`** and optional Arc SSH resources **`<machine-ID>/providers/Microsoft.HybridConnectivity/endpoints/default`**, **`.../serviceconfigurations/SSH`** | The extension is deployed in chapter 04; record whether connectivity resources existed before chapter 05. Final machine/RG deletion should remove the machine-scoped resources; verify no recorded demo endpoint remains. If the guest is retained, have the operator remove only the demo-created SSH service configuration/extension and restore its settings; preserve a preexisting/shared endpoint and any other services using it |
-| Policy assignment **`azldemo-require-policy-tag`** and the recorded **`azldemopol...`** storage probe | Complete chapter 08's exact-ID cleanup and verify both absent. Do not infer the assignment ID from its display name or delete every resource matching the prefix |
+| Policy assignment **`azldemo-require-policy-tag`** and the recorded storage probe (recommended **`azldemopol...`**; screenshot example **`sa2work`**) | Complete chapter 08's exact-ID cleanup in the actual Policy scope and verify both absent. The screenshots use the separate **`rg-azldemo-policy-workshop`** RG; deleting the VM sandbox does not clean it. Do not infer ownership/assignment ID from screenshot names, delete every resource matching a prefix, or remove required tags as an uninstall step |
 
 If a controller/provider leaves an allocation or disk behind, treat it as
 **unresolved cleanup**. Give the operator its exact recorded ID for supported

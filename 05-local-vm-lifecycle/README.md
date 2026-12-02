@@ -198,6 +198,25 @@ Arc relay example is **not proof of offline access**. For actual disconnected
 operations, use a remoting path explicitly supported by the installed local
 release; this workshop does not demonstrate direct guest SSH.
 
+### Recorded portal and guest SSH session
+
+![Online Azure Local VM overview showing azldemo-bicep Running alongside a Windows guest shell with hostname, whoami and ipconfig](../_images/VM%20-%20operate%20-%20connect%20via%20arc%20ssh.png)
+
+The supplied Arc SSH capture pairs the **online Azure Portal** resource
+**`azldemo-bicep`**, **Running** in **`rg-azldemo-workshop`**, with a Windows
+guest Command Prompt. `hostname` returns **`azlbicep01`** and `whoami` returns
+the **guest local account**, **`azlbicep01\workshopadmin`**; `ipconfig` shows
+the recorded guest IP **`192.168.200.3`**. This ties the managed-resource and
+guest names together and illustrates separate Azure authorization/guest sign-in.
+
+The connection command and initial host-key check are not visible, so this frame
+does not independently verify the exact client command/transport. It also does
+not show Entra guest login, a completed stop/start cycle or disconnected access.
+Use the validated commands above rather than inferring client settings from the
+portal terminal. The
+[BGInfo desktop result](../04-bicep-automation/README.md#recorded-bginfo-desktop-result)
+shows the same guest name/IP through a separate recorded desktop view.
+
 ## Acceptance, troubleshooting and reset (3 minutes)
 
 - Portal and CLI show the **same managed VM**, and the bounded status check
@@ -221,7 +240,9 @@ release; this workshop does not demonstrate direct guest SSH.
 
 Still to capture: the **same Bicep-managed demo VM's** ARM ID/scope and verified
 Stopped then Running states. The portal examples above are not that paired
-before/after evidence. Also capture SSH identity/hostname without passwords/tokens.
+before/after evidence. The new session already covers SSH identity/hostname
+and guest IP; optionally add the sanitized connection invocation/host-key
+verification without passwords/tokens.
 Do not use Hyper-V Manager as the featured experience.
 
 References:

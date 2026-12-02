@@ -49,6 +49,10 @@ The Bicep entry maps **`azldemo-bicep-nic`** in **`rg-azldemo-workshop`** to
 **`azldemo-bicep`**. The other NICs belong to different guests/RGs. This supports
 the managed-resource dependency chain; it does not prove DNS, application health
 or NSG enforcement. Do not copy addresses into config without checking live state.
+The newer [guest SSH view](../05-local-vm-lifecycle/README.md#recorded-portal-and-guest-ssh-session)
+and [BGInfo desktop](../04-bicep-automation/README.md#recorded-bginfo-desktop-result)
+show the same guest IP. This is a useful inventory-to-guest consistency check,
+not evidence that the unrelated Win11 NSG probes below apply to this VM.
 
 ## Recorded network security choices
 

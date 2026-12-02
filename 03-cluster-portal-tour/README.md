@@ -193,9 +193,13 @@ Kubernetes inventory blade, not its main host/capacity Overview. The
 [AKS chapter](../09-local-kubernetes/README.md#recorded-existing-cluster-and-node-pools)
 shows the workload cluster details and existing pool without changing them.
 
-**Screenshots to capture:** managed VM inventory, the demo VM/Arc machine details,
-and actual AKS cluster overview/node pools or clearly labelled "not yet deployed"
-evidence.
+The managed VM inventory below and the linked AKS overview/node-pool captures
+are already supplied. The
+[VM chapter's newer portal/SSH capture](../05-local-vm-lifecycle/README.md#recorded-portal-and-guest-ssh-session)
+also shows the Bicep VM **Running**, its selected Windows image and guest agent
+version. These do not replace the missing main Azure Local cluster
+health/version, host/capacity, custom-location/resource-bridge and storage-path
+detail captures.
 
 ![Azure Local managed VM inventory in Azure Portal](../_images/VM%20-%20Overview%20AzL%20in%20AzPortal.png)
 

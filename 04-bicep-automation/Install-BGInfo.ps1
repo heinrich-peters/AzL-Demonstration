@@ -70,7 +70,7 @@ try {
     }
     Add-Content -LiteralPath $log -Value "$([DateTime]::UtcNow.ToString('o')) Updated $wallpaper"
 }
-catch adv{
+catch {
     Add-Content -LiteralPath $log -Value "$([DateTime]::UtcNow.ToString('o')) ERROR: $_"
     throw
 }
